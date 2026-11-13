@@ -701,6 +701,40 @@ class SweepNameTest(Base):
             self.assertIn("letters, digits", r.stderr)
 
 
+class OwnOutTest(Base):
+    """own_out gives $OUT to its owner. id and chown are shell functions, so the test needs no root."""
+
+    def own_out(self, out, ls=""):
+        cap = os.path.join(self.tmp, "chown-arg")
+        if os.path.exists(cap):
+            os.unlink(cap)
+        r = self.lib('id() { echo 0; }\nchown() { printf "%s" "$2" > "$CAP"; }\n' + ls + 'own_out',
+                     OUT=out, CAP=cap)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        if not os.path.exists(cap):
+            return None, r.stderr
+        with open(cap) as f:
+            return f.read(), r.stderr
+
+    def test_the_owner_of_out_even_with_a_newline_in_its_name(self):
+        # With a newline in OUT, awk read a second line, and chown got "1000:1000\n:".
+        for name in ("plain", "line one\nline two"):
+            out = os.path.join(self.tmp, name)
+            os.makedirs(out)
+            st = os.stat(out)
+            with self.subTest(out=name):
+                self.assertEqual(self.own_out(out)[0], "%d:%d" % (st.st_uid, st.st_gid))
+
+    def test_an_owner_that_is_not_a_number_is_refused(self):
+        out = os.path.join(self.tmp, "out")
+        os.makedirs(out)
+        for line in ("drwxr-xr-x 2 1000 1000a 4096 Jan 1 00:00 out", "drwxr-xr-x 2 andy 1000 4096 Jan 1 00:00 out", ""):
+            with self.subTest(ls=line):
+                arg, err = self.own_out(out, "ls() { printf '%s\\n' '" + line + "'; }\n")
+                self.assertIsNone(arg, "chown ran with %r" % arg)
+                self.assertIn("no numeric owner", err)
+
+
 class ScopedKillTest(Base):
     def setUp(self):
         super().setUp()
