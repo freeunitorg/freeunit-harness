@@ -249,6 +249,39 @@ class CliTest(unittest.TestCase):
         self.assertEqual(self.run_cmd(sys.executable, script).returncode, 0)
         self.assertEqual(self.run_cmd(sys.executable, script, "--bogus").returncode, 2)
 
+    # ---- gates/run-gates ----
+
+    @unittest.skipIf(os.geteuid() == 0, "root writes into a read-only directory")
+    def test_run_gates_g3_fails_when_it_cannot_make_its_log_directory(self):
+        # G3 returned before pytest without fail, so the run printed "all selected gates PASSED" and exited 0.
+        # The first mktemp (LOGDIR) works. The stub configure then makes TMPDIR read-only, so the mktemp in
+        # gate_3 fails. A mktemp stub on PATH would not work: busybox sh runs its own mktemp.
+        co, stubs = os.path.join(self.tmp, "co"), os.path.join(self.tmp, "stubs")
+        for d, name, text in ((co, "configure", 'chmod a-w "$TMPDIR"\n'), (stubs, "make", "exit 0\n")):
+            os.makedirs(d)
+            with open(os.path.join(d, name), "w") as f:
+                f.write("#!/bin/sh\n" + text)
+            os.chmod(os.path.join(d, name), 0o755)
+        shells = [("sh", ["sh"])]
+        for name, cmd in (("dash", ["dash"]), ("bash", ["bash", "--posix"]), ("busybox", ["busybox", "sh"])):
+            if shutil.which(name):
+                shells.append((name, cmd))
+            else:
+                with self.subTest(shell=name):
+                    self.skipTest(f"{name} is not installed")
+        for name, cmd in shells:
+            with self.subTest(shell=name):
+                tmpdir = os.path.join(self.tmp, "tmp-" + name)
+                os.makedirs(tmpdir)
+                self.addCleanup(os.chmod, tmpdir, 0o755)
+                r = self.run_cmd(*cmd, os.path.join(TOOLS, "gates", "run-gates"), "-s", co, "-g", "3",
+                                 "--allow-local-build",
+                                 env={"TMPDIR": tmpdir, "PATH": stubs + os.pathsep + self.env["PATH"]})
+                self.assertIn("G3: FAIL: cannot create sanitizer log directory", r.stdout, r.stdout + r.stderr)
+                self.assertNotIn("PASS", r.stdout)
+                self.assertIn("one or more gates FAILED", r.stdout)
+                self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+
     def test_loop_invariant_scan_usage_and_ast_grep_check(self):
         script = os.path.join(TOOLS, "loop-invariant-scan.py")
         r = self.run_cmd(sys.executable, script)

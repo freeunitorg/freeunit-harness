@@ -146,7 +146,19 @@ my_pids() {
 # The lab container runs as root, and the box user cannot remove root files
 # from the results directory. Give them to the owner of $OUT.
 own_out() {
-    if [ "$(id -u)" = 0 ] && [ -d "$OUT" ]; then chown -R "$(stat -c %u:%g "$OUT")" "$OUT" 2>/dev/null; fi
+    # "ls -ldn", not "stat -c": stat has no POSIX form (docs/shell.md).
+    if [ "$(id -u)" = 0 ] && [ -d "$OUT" ]; then
+        # Only the first line: a newline in $OUT puts the rest of the name
+        # on a second line.  Both IDs must be decimal numbers.
+        # shellcheck disable=SC2012  # -n gives numeric IDs; only fields 3 and 4 of line 1 are read
+        oo_own=$(ls -ldn "$OUT" | awk 'NR == 1 && $3 ~ /^[0-9]+$/ && $4 ~ /^[0-9]+$/ {
+            print $3 ":" $4 }')
+        if [ -z "$oo_own" ]; then
+            printf '%s\n' "own_out: no numeric owner of $OUT; its files keep their owner" >&2
+            return 0
+        fi
+        chown -R "$oo_own" "$OUT" 2>/dev/null
+    fi
     return 0
 }
 
