@@ -195,6 +195,18 @@ class TrailerTest(unittest.TestCase):
         self.assertEqual(self.problems("x\n\nReviewed-by: GPT-6.1-Sol (codex-cli 0.9.1)\n"), [])
         self.assertIn("should be spelled 'GPT-6.1-Sol'", self.problems("x\n\nReviewed-by: gpt-6.1-sol\n")[0])
 
+    def test_gpt_63_astra_with_and_without_effort(self):
+        for effort in ("", " low", " medium", " high", " xhigh", " max", " ultra", " persistent"):
+            name = "GPT-6.3-Astra" + effort
+            msg = ("x\n\nCo-Authored-By: %s (codex 0.177.4)\n"
+                   "Reviewed-by: %s (codex 0.177.4)\n" % (name, name))
+            self.assertEqual(self.problems(msg), [], name)
+            self.assertEqual(self.comment("x\n\nReviewed-by: %s (codex 0.177.4)\n" % name), [], name)
+            alias = name.lower().replace(" ", "-")
+            self.assertIn(repr(name), self.problems("x\n\nReviewed-by: %s\n" % alias)[0])
+            self.assertIn("takes no address", self.problems("x\n\nReviewed-by: %s %s\n" % (name, ADDR))[0])
+        self.assertIn("unknown model", self.problems("x\n\nReviewed-by: GPT-6.3-Astra minimal (codex 0.177.4)\n")[0])
+
     def test_gemini_4_agy_models_with_and_without_effort(self):
         for trailer in (
             "Reviewed-by: Gemini 4 Hydrogen (agy 1.5.22)",

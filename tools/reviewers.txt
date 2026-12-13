@@ -12,6 +12,14 @@ Claude Opus 4.8	addr	claude-opus-4-8
 DeepSeek V4.1 Flash	-	DeepSeek,DeepSeek (deepseek-flash),deepseek/deepseek-v4.1-flash,deepseek-flash
 Codex	-	OpenAI Codex,codex
 GPT-6.1-Sol	-	gpt-6.1-sol
+GPT-6.3-Astra	-	gpt-6.3-astra
+GPT-6.3-Astra low	-	gpt-6.3-astra-low
+GPT-6.3-Astra medium	-	gpt-6.3-astra-medium
+GPT-6.3-Astra high	-	gpt-6.3-astra-high
+GPT-6.3-Astra xhigh	-	gpt-6.3-astra-xhigh
+GPT-6.3-Astra max	-	gpt-6.3-astra-max
+GPT-6.3-Astra ultra	-	gpt-6.3-astra-ultra
+GPT-6.3-Astra persistent	-	gpt-6.3-astra-persistent
 GPT-6-Astra low	-	gpt-6-astra-low
 GPT-6-Astra medium	-	gpt-6-astra-medium
 GPT-6-Astra high	-	gpt-6-astra-high
