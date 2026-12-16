@@ -11,8 +11,10 @@
 # over unitd and every descendant, so the app workers are included.
 #
 # Inputs (environment): JOB PHASES WORKLOAD CONNS DUR WARM REPS RATE
-# APP_PROCS PERF STRACE STRACE_SEC STRACE_RATE SERVER_CPUS LOAD_CPUS AE
+# APP_PROCS PERF STRACE STRACE_SEC STRACE_RATE SERVER_CPUS LOAD_CPUS AE HEADERS_FILE
 # AE: an Accept-Encoding value that oha sends with every request (empty: none).
+# HEADERS_FILE: a file name in /out with one request header per line; empty lines
+# and lines starting with # are skipped. It is sent with one -H per line.
 # REV_A REV_B. Trees: /t/A and /t/B. Output: /out/results.tsv.
 set -u
 OUT=/out/results.tsv
@@ -162,13 +164,103 @@ stop_unit() {
     pkill -9 -x unitd 2>/dev/null   # inside this container only unitd of this job exists
     sleep 0.3
 }
-oha_run() {  # conns oha-args... -> oha on LOAD_CPUS with -c, --no-tui, -q RATE and the AE header
-    # sh has no arrays: ${X:+"..."} adds one quoted word, so the AE value keeps its blanks.
+check_headers() {  # tree: show HEADERS_FILE lines arrive in the WSGI app before cells
+    ch_tree=$1
+    start_unit "$ch_tree"
+    python3 - "$PORT" "/out/$HEADERS_FILE" <<'PY' || die "headers check failed ($ch_tree)"
+import json, socket, sys
+
+port = int(sys.argv[1])
+header_file = sys.argv[2]
+lines = []
+expected = {}
+count = 0
+with open(header_file) as f:
+    for raw in f:
+        line = raw.rstrip("\n")
+        if line == "" or line.startswith("#"):
+            continue
+        if ":" not in line:
+            print("headers check: %s line %d is not Name: value"
+                  % (header_file, count + 1), file=sys.stderr)
+            sys.exit(1)
+        count += 1
+        name, value = line.split(":", 1)
+        name = name.strip()
+        value = value.strip()
+        lines.append(name + ": " + value)
+        key = "HTTP_" + name.upper().replace("-", "_")
+        sep = "; " if key == "HTTP_COOKIE" else ", "
+        expected[key] = expected[key] + sep + value if key in expected else value
+
+sock = socket.create_connection(("127.0.0.1", port), 5)
+sock.settimeout(5)
+req = ["GET /__headers HTTP/1.1", "Host: 127.0.0.1:%d" % port]
+req.extend(lines)
+sock.sendall(("\r\n".join(req) + "\r\n\r\n").encode("utf-8"))
+data = b""
+while b"\r\n\r\n" not in data:
+    chunk = sock.recv(65536)
+    if not chunk:
+        break
+    data += chunk
+head, sep, body = data.partition(b"\r\n\r\n")
+if not sep:
+    print("headers check: no response headers", file=sys.stderr)
+    sys.exit(1)
+head_lines = head.split(b"\r\n")
+if not head_lines or not head_lines[0].startswith(b"HTTP/1.1 200 "):
+    print("headers check: bad status %r" % head_lines[:1], file=sys.stderr)
+    sys.exit(1)
+length = None
+for h in head_lines[1:]:
+    if h.lower().startswith(b"content-length:"):
+        length = int(h.split(b":", 1)[1].strip())
+if length is None:
+    print("headers check: no Content-Length", file=sys.stderr)
+    sys.exit(1)
+while len(body) < length:
+    chunk = sock.recv(65536)
+    if not chunk:
+        break
+    body += chunk
+sock.close()
+if len(body) != length:
+    print("headers check: short body %d != %d" % (len(body), length), file=sys.stderr)
+    sys.exit(1)
+got = json.loads(body.decode("utf-8"))
+for key, want in expected.items():
+    if got.get(key) != want:
+        print("headers check: %s is %r, want %r" % (key, got.get(key), want),
+              file=sys.stderr)
+        sys.exit(1)
+print("  headers check: %d lines, %d merged fields ok" % (count, len(expected)))
+PY
+    stop_unit
+}
+oha_run() {  # conns oha-args... -> oha on LOAD_CPUS with -c, --no-tui, RATE, AE and HEADERS_FILE
+    # sh has no arrays: set -- builds one quoted word per option, so header
+    # values and AE keep their blanks.
     or_c=$1; shift
     or_q=""
     [ -n "$RATE" ] && [ "$RATE" != 0 ] && or_q=$RATE
-    taskset -c "$LOAD_CPUS" oha "$@" -c "$or_c" --no-tui ${or_q:+-q} ${or_q:+"$or_q"} \
-        ${AE:+-H} ${AE:+"Accept-Encoding: $AE"} "$(url_for)"
+    or_has_q=0
+    for or_a in "$@"; do
+        [ "$or_a" = "-q" ] && or_has_q=1
+    done
+    set -- "$@" -c "$or_c" --no-tui
+    [ -n "$or_q" ] && [ "$or_has_q" = 0 ] && set -- "$@" -q "$or_q"
+    [ -n "${AE:-}" ] && set -- "$@" -H "Accept-Encoding: $AE"
+    if [ -n "${HEADERS_FILE:-}" ]; then
+        while IFS= read -r or_h || [ -n "$or_h" ]; do
+            case "$or_h" in
+            ''|'#'*) continue ;;
+            esac
+            set -- "$@" -H "$or_h"
+        done < "/out/$HEADERS_FILE"
+    fi
+    set -- "$@" "$(url_for)"
+    taskset -c "$LOAD_CPUS" oha "$@"
 }
 perf_parse() {  # file prefix ok -> "metric value" lines, per request
     awk -F, -v p="$2" -v n="$3" '
@@ -241,7 +333,7 @@ probe_cell() {  # phase side cell conns block slot tree
     sa=""
     [ -n "$apps" ] && { strace -c -f -q -o $R/st.a $apps & sa=$!; }
     sleep 0.5
-    taskset -c "$LOAD_CPUS" oha -z "${STRACE_SEC}s" -w -c "$c" -q "$STRACE_RATE" ${AE:+-H} ${AE:+"Accept-Encoding: $AE"} --no-tui --output-format json "$(url_for)" > $R/oha.json 2>/dev/null
+    oha_run "$c" -z "${STRACE_SEC}s" -w -q "$STRACE_RATE" --output-format json > $R/oha.json 2>/dev/null
     kill -INT $sr $sa 2>/dev/null; wait $sr $sa 2>/dev/null
     ok=$(python3 -c 'import json,sys; print(int(json.load(open(sys.argv[1]))["statusCodeDistribution"].get("200", 0)))' $R/oha.json)
     emit "$ph" "$side" "$cell" "$k" "$s" probe_ok "$ok"
@@ -250,6 +342,15 @@ probe_cell() {  # phase side cell conns block slot tree
     printf '%s\n' "  $ph $side $cell block $k slot $s: strace probe ok=$ok"
     stop_unit
 }
+
+# Check once before the cells that the extra request headers reach the app.
+case "$WORKLOAD" in
+py-wsgi-len|py-wsgi-threads)
+    if [ -n "${HEADERS_FILE:-}" ]; then
+        check_headers /t/A
+        check_headers /t/B
+    fi ;;
+esac
 
 # The cell functions use plain (global) variables, as sh has no "local";
 # the loop below uses its own names (m_*), so a call cannot change them.
