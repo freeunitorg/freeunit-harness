@@ -15,9 +15,16 @@ LAB=$(cd "$(dirname "$0")" && pwd)
 W=$REMOTE_WORKDIR
 CLAIM="$CLAIM_DIR/CLAIMED-perflab-$RUN_ID"
 STATUS=1
+PIN_PID=""
 log() { printf '%s\n' "[$(date +%H:%M:%S)] $*"; }
 finish() {
     [ -n "${CONTAINER:-}" ] && docker rm -f "$CONTAINER" >/dev/null 2>&1
+    if [ -n "${PIN_PID:-}" ]; then
+        exec 8>&-
+        wait "$PIN_PID" || { log "ERROR: cpu-pin restore failed"; [ "$STATUS" = 0 ] && STATUS=1; }
+        PIN_PID=""
+        rm -f "$RUN/cpu-pin.fifo"
+    fi
     rm -f "$CLAIM"
     echo "$STATUS" > "$RUN/exit"
 }
@@ -223,6 +230,30 @@ done
 
 # Builds are ours; the gate checks again for anyone who started meanwhile.
 wait_idle 5
+
+if [ "$GOVERNOR" = require-performance ]; then
+    [ -f "$LAB/cpu-pin.sh" ] || fail "cpu-pin helper not found: $LAB/cpu-pin.sh"
+    if ! sudo -n "$LAB/cpu-pin.sh" --check >/dev/null 2>&1; then
+        fail "GOVERNOR=require-performance needs passwordless sudo for $LAB/cpu-pin.sh; add: $(id -un) ALL=(root) NOPASSWD: $W/runs/*/lab/cpu-pin.sh"
+    fi
+    PIN_FIFO=$RUN/cpu-pin.fifo
+    rm -f "$PIN_FIFO"
+    mkfifo "$PIN_FIFO" || fail "cannot create cpu-pin fifo"
+    # shellcheck disable=SC2024  # the log is ours; only the helper runs as root
+    sudo -n "$LAB/cpu-pin.sh" < "$PIN_FIFO" > "$RUN/cpu-pin.log" 2>&1 &
+    PIN_PID=$!
+    exec 8>"$PIN_FIFO" || fail "cannot open cpu-pin fifo"
+    pi=0
+    while ! grep -qx ready "$RUN/cpu-pin.log" 2>/dev/null; do
+        if ! kill -0 "$PIN_PID" 2>/dev/null; then
+            fail "cpu-pin failed; see $RUN/cpu-pin.log"
+        fi
+        pi=$((pi + 1))
+        [ "$pi" -lt 300 ] || fail "cpu-pin did not become ready; see $RUN/cpu-pin.log"
+        sleep 0.1
+    done
+    log "cpu pinned: governor performance, no_turbo 1"
+fi
 
 GOV=$(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor 2>/dev/null || echo unknown)
 EPP=$(cat /sys/devices/system/cpu/cpu0/cpufreq/energy_performance_preference 2>/dev/null || echo unknown)
