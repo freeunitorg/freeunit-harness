@@ -40,7 +40,7 @@ three small tasks, and it needs only a browser.
 | `skills/` | Verified procedures in the Agent Skills format (https://agentskills.io): a short `SKILL.md` plus `references/`. Start at [docs/skills.md](docs/skills.md). Skill names start with `freeunit-`. |
 | `docs/` | How the server works, and how the harness is run. Index: [docs/README.md](docs/README.md). |
 | `agents/` | Briefs for delegated work, one file per narrow job. Start at [agents/README.md](agents/README.md). |
-| `ci/` | Build environments (`Dockerfile.dev`, `Dockerfile.alpine`) for `make ci-local` and `tools/test-isolated`. |
+| `ci/` | Build environments (`Dockerfile.dev`, `Dockerfile.alpine`) for `make ci-local` and `tools/test-isolated`, and the shared tool images (`Dockerfile.tools`, see [docs/tool-images.md](docs/tool-images.md)). |
 | `quests/` | Small guided tasks for newcomers. Start at [quests/first-evening](quests/first-evening/README.md). |
 | `tools/` | Runnable tools. Each script's header comment is its documentation. |
 
