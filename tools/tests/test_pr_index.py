@@ -11,7 +11,7 @@ PR_INDEX = os.path.join(TOOLS, "pr-index")
 
 def item(key, typ, updated, head=None, title="t"):
     return {"key": key, "type": typ, "url": "https://example.invalid/" + key, "title": title,
-            "updated_at": updated, "head": head, "draft": False, "milestone": None, "overlaps": {}}
+            "updated_at": updated, "head": head, "text": "text:" + title, "draft": False, "milestone": None, "overlaps": {}}
 
 
 class PrIndexTest(unittest.TestCase):
@@ -36,13 +36,13 @@ class PrIndexTest(unittest.TestCase):
             "o/r#3": item("o/r#3", "issue", now),
             "o/r#4": item("o/r#4", "pr", now, head="ddd"),
         }})
-        # #2: classified on an older head; #3: classified on its updated_at; #4: none.
+        # #2: classified on an older head; #3: classified on its text; #4: none.
         self.write("cls/a.json", [
             {"key": "o/r#2", "basis": "aaa", "status": "ready-for-review"},
-            {"key": "o/r#3", "basis": "1999-01-01T00:00:00Z", "status": "stale"},
+            {"key": "o/r#3", "basis": "text:old", "status": "stale"},
         ])
         # A later file wins over an earlier one for the same key.
-        self.write("cls/b.json", [{"key": "o/r#3", "basis": now, "status": "tracking"}])
+        self.write("cls/b.json", [{"key": "o/r#3", "basis": "text:t", "status": "tracking"}])
 
         r = self.run_tool("merge")
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -86,7 +86,7 @@ class PrIndexTest(unittest.TestCase):
     def test_classification_survives_a_new_container(self):
         self.seed()
         self.write("cls/a.json", [{"key": "o/r#2", "basis": "bbb", "status": "blocked",
-                                   "plan": "after #3"}])
+                                   "blocked_by": ["o/r#3"], "plan": "after #3"}])
         r = self.run_tool("export")
         self.assertEqual(r.returncode, 0, r.stderr)
         writes = self.load("out/writes.json")
@@ -112,14 +112,14 @@ class PrIndexTest(unittest.TestCase):
 
     def test_the_latest_classification_wins(self):
         self.seed()
-        new = {"key": "o/r#3", "basis": "x", "at": "2026-12-16T00:00:00Z", "status": "new"}
+        new = {"key": "o/r#3", "basis": "x", "at": "2026-12-16T00:00:00Z", "status": "tracking"}
         path = self.lines({"id": "o__r__3", "version": 4, "data": new})
-        self.write("cls/z.json", [dict(new, at="2026-12-01T00:00:00Z", status="old")])
+        self.write("cls/z.json", [dict(new, at="2026-12-01T00:00:00Z", status="stale")])
         self.run_tool("import", path)
         self.run_tool("merge")
-        self.assertEqual(self.load("index.json")["items"]["o/r#3"]["cls"]["status"], "new")
+        self.assertEqual(self.load("index.json")["items"]["o/r#3"]["cls"]["status"], "tracking")
         # A later local edit goes out, guarded by the version that import saw.
-        self.write("cls/z.json", [dict(new, at="2026-12-17T00:00:00Z", status="newer")])
+        self.write("cls/z.json", [dict(new, at="2026-12-17T00:00:00Z", status="needs-repro")])
         self.run_tool("export")
         w = self.load("out/writes.json")[0]
         self.assertEqual((w["path"], w["ifVersion"]), ("cls/o__r__3", 4))
@@ -132,6 +132,34 @@ class PrIndexTest(unittest.TestCase):
             self.assertIn("line 2", r.stderr)
             self.assertNotIn("Traceback", r.stderr)
             self.assertFalse(os.path.exists(os.path.join(self.root, "cls", "imported.json")))
+
+    def test_new_activity_keeps_the_classification(self):
+        self.seed()
+        entry = {"key": "o/r#3", "basis": "text:t", "status": "tracking",
+                 "at": "2026-12-17T00:00:00Z", "seen": "2026-12-15T00:00:00Z"}
+        self.write("cls/a.json", [entry])
+        self.assertIn("1/2 classified", self.run_tool("merge").stdout)
+        self.assertTrue(self.load("index.json")["items"]["o/r#3"]["cls_activity"])
+        self.write("cls/a.json", [dict(entry, seen="2026-12-16T00:00:00Z")])
+        self.run_tool("merge")
+        self.assertFalse(self.load("index.json")["items"]["o/r#3"]["cls_activity"])
+
+    def test_the_words_and_the_evidence_are_checked(self):
+        self.seed()
+        ev = {"commit": "abc", "where": ["src/nxt_a.c:nxt_a"], "method": "code-reading"}
+        good = {"key": "o/r#3", "basis": "text:t", "kind": "bug", "component": "router",
+                "class": "race", "status": "found-in-code", "evidence": ev}
+        self.write("cls/a.json", [good])
+        self.assertEqual(self.run_tool("merge").returncode, 0)
+        for change in ({"component": "php"}, {"kind": "Bug"}, {"class": "security"},
+                       {"status": "done"}, {"status": "blocked"}, {"evidence": None}, {"kind": "feature"},
+                       {"evidence": dict(ev, method="guess")}, {"area": "router"}):
+            self.write("cls/a.json", [dict(good, **change)])
+            for command in ("merge", "export"):
+                r = self.run_tool(command)
+                self.assertEqual(r.returncode, 1, change)
+                self.assertIn("o/r#3: ", r.stderr)
+                self.assertNotIn("Traceback", r.stderr)
 
     def test_usage_errors_exit_2(self):
         for args in ([], ["bogus"], ["show"], ["import"], ["export", "x"]):

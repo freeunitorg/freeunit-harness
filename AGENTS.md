@@ -142,7 +142,8 @@ So in a cloud session:
 - Push a work-in-progress branch after each finished step, not at the end.
 - Put reports, tables and other results where the maintainer keeps them (the project
   files or an artifact) in the turn that makes them.
-- Before you classify issues, `tools/pr-index import <file>`; after `merge`,
+- Before you classify issues, read [docs/issue-classification.md](docs/issue-classification.md)
+  and run `tools/pr-index import <file>`; after `merge`,
   `tools/pr-index export` and send the writes. The header of the tool has the order.
 
 Titles, states and files of pull requests need no copy: `pr-index fetch` reads them again.

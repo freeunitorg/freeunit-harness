@@ -16,11 +16,13 @@
                             per document, and the list of writes to run/index/out/writes.json
 
 The facts (state, head, files, milestone, labels, file overlap between pull requests) come
-from GitHub and are recomputed on every fetch. The classification (area, kind, target,
-status, dependencies, plan, summary, risk) is written by a model or a person into
-run/index/cls/<name>.json as a list of objects with a "key" and a "basis"; it is kept until
-the item changes (a new head for a pull request, a new updated_at for an issue). For one key
-the entry with the latest "at" wins; an entry with no "at" gets the time of its file.
+from GitHub and are recomputed on every fetch. The classification is written by a model or a
+person into run/index/cls/<name>.json as a list of objects; docs/issue-classification.md has
+the fields and the words. "merge" and "export" stop with a list when an entry breaks the rules.
+Copy "key", "basis" and "seen" from todo.json. The classification is kept until the basis
+changes: a new head for a pull request, a new title or body for an issue. A comment or a label
+does not drop it; the item is then marked "activity". For one key the entry with the latest
+"at" wins; an entry with no "at" gets the time of its file.
 
 run/ is lost with a cloud container, and the classification cannot be fetched again. So in a
 cloud session: import first, classify, merge, then export and send the writes. A write of a
@@ -30,7 +32,7 @@ it when another session wrote in between: import again and export again.
 Repositories from PR_INDEX_REPOS (comma separated), else the defaults below. The root is
 PR_INDEX_ROOT, else run/index next to this tool. Exit 0 on success, 1 on a GitHub error,
 2 on a usage error."""
-import datetime, glob, json, os, shutil, subprocess, sys
+import datetime, glob, hashlib, importlib.util, json, os, shutil, subprocess, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.environ.get("PR_INDEX_ROOT") or os.path.join(HERE, "..", "run", "index"))
@@ -39,8 +41,11 @@ REPOS = [r for r in os.environ.get("PR_INDEX_REPOS", "freeunitorg/freeunit,freeu
 # Files that almost every pull request touches; an overlap on them alone is not a conflict.
 COMMON = {"CHANGES", "docs/changes.xml", "auto/sources", "auto/make", "configure",
           ".github/workflows/ci.yml", "README.md"}
-FIELDS = ("area", "kind", "target", "status", "depends_on", "blocked_by", "plan", "summary",
-          "risk", "confidence", "note")
+FIELDS = ("kind", "component", "class", "target", "status", "evidence", "depends_on",
+          "blocked_by", "plan", "summary", "risk", "confidence", "note")
+STATUSES = ("found-in-code", "fixed-in-code", "needs-repro", "needs-maintainer", "blocked",
+            "ready-for-review", "tracking", "stale")
+METHODS = ("code-reading", "test", "reproduced")
 STALE_DAYS = 30
 # The facts that a page needs to show the list; one document holds them for all items.
 FACTS = ("key", "type", "title", "url", "author", "milestone", "labels", "draft", "updated_at")
@@ -88,8 +93,41 @@ def save(name, data):
     os.replace(tmp, path)
 
 
+def vocabulary():
+    """The kinds, components and classes of tools/bug-stats.py, so that both tools agree."""
+    spec = importlib.util.spec_from_file_location("bug_stats", os.path.join(HERE, "bug-stats.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return {"kind": mod.KINDS, "component": mod.COMPONENTS, "class": mod.CLASSES,
+            "status": STATUSES}
+
+
+def problems(c, words):
+    """What is wrong with one classification, as a list of texts."""
+    bad = [f"unknown {f} {c[f]!r}" for f, known in words.items()
+           if c.get(f) is not None and c[f] not in known]
+    bad += [f"unknown field {f!r}" for f in sorted(set(c) - {"key", "basis", "at", "seen", *FIELDS})]
+    if c.get("class") and c.get("kind") != "bug":
+        bad.append("a class needs kind 'bug'")
+    if c.get("status") == "blocked" and not c.get("blocked_by"):
+        bad.append("status 'blocked' needs blocked_by")
+    ev = c.get("evidence")
+    if ev is None:
+        if c.get("status") in ("found-in-code", "fixed-in-code"):
+            bad.append(f"status {c['status']!r} needs evidence")
+    elif not (isinstance(ev, dict) and set(ev) == {"commit", "where", "method"} and ev["commit"]
+              and isinstance(ev["where"], list) and ev["method"] in METHODS):
+        bad.append(f"evidence needs commit, where (a list) and method ({', '.join(METHODS)})")
+    return bad
+
+
+def text_basis(title, body):
+    text = json.dumps([title, (body or "").replace("\r\n", "\n")])
+    return "text:" + hashlib.sha256(text.encode()).hexdigest()[:16]
+
+
 def basis(item):
-    return item.get("head") or item["updated_at"]
+    return item.get("head") or item["text"]
 
 
 def fetch():
@@ -109,6 +147,7 @@ def fetch():
                 "milestone": (it.get("milestone") or {}).get("title"),
                 "assignees": sorted(a["login"] for a in it.get("assignees") or []),
                 "body": (it.get("body") or "")[:1500],
+                "text": text_basis(it["title"], it.get("body")),
             }
             prev = old.get(key)
 
@@ -158,14 +197,15 @@ def compact(r):
                                "labels", "milestone", "draft", "base", "branch",
                                "additions", "deletions", "mergeable_state", "body")}
     c["basis"] = basis(r)
+    c["seen"] = r["updated_at"]
     if r["type"] == "pr":
         c["files"] = r["files"][:60]
         c["overlaps"] = {k: v[:5] for k, v in r["overlaps"].items()}
     return c
 
 
-def classifications():
-    out = {}
+def classifications(check=False):
+    out, bad, words = {}, [], vocabulary() if check else {}
     for path in sorted(glob.glob(os.path.join(ROOT, "cls", "*.json"))):
         mtime = datetime.datetime.fromtimestamp(os.path.getmtime(path), datetime.timezone.utc)
         with open(path) as f:
@@ -175,6 +215,10 @@ def classifications():
                     old = out.get(c["key"])
                     if old is None or c["at"] >= old["at"]:     # a later file wins a tie
                         out[c["key"]] = c
+    if check:
+        bad = [f"{k}: {p}" for k, c in sorted(out.items()) for p in problems(c, words)]
+    if bad:
+        sys.exit("\n".join(["pr-index: bad classifications (docs/issue-classification.md):", *bad]))
     return out
 
 
@@ -227,9 +271,9 @@ def export():
             w["ifVersion"] = seen[path]["version"]
         writes.append(w)
 
-    for key, c in sorted(classifications().items()):
+    for key, c in sorted(classifications(check=True).items()):
         path = "cls/" + doc_id(key)
-        data = {f: c[f] for f in ("key", "basis", "at") + FIELDS if c.get(f) not in (None, "", [])}
+        data = {f: c[f] for f in ("key", "basis", "at", "seen") + FIELDS if c.get(f) not in (None, "", [])}
         if seen.get(path, {}).get("data") != data:
             put(path, data)
     n = len(writes)
@@ -246,13 +290,14 @@ def merge():
     raw = load("raw.json", None)
     if raw is None:
         sys.exit("pr-index: no run/index/raw.json; run 'pr-index fetch' first")
-    cls = classifications()
+    cls = classifications(check=True)
     index = {}
     for k, r in raw["items"].items():
         e = dict(r)
         c = cls.get(k)
         e["cls"] = ({f: c.get(f) for f in FIELDS} if c else None)
         e["cls_current"] = bool(c and c.get("basis") == basis(r))
+        e["cls_activity"] = bool(c and r["updated_at"] > (c.get("seen") or c["at"]))
         index[k] = e
     save("index.json", {"synced_at": raw["synced_at"], "merged_at": now(), "items": index,
                         "gone": raw["gone"]})
@@ -269,10 +314,10 @@ def age_days(ts):
 def row(e):
     c = e["cls"] or {}
     num = e["key"].split("/")[-1]
-    flag = "" if e["cls_current"] else " (?)"
+    flag = " (?)" if not e["cls_current"] else " (activity)" if e["cls_activity"] else ""
     deps = ", ".join((c.get("depends_on") or []) + [f"blocked by {b}" for b in c.get("blocked_by") or []])
     kind = "PR" + (" draft" if e.get("draft") else "") if e["type"] == "pr" else "issue"
-    return (f"| [{num}]({e['url']}) | {kind} | {c.get('area') or '?'} | {c.get('kind') or '?'} | "
+    return (f"| [{num}]({e['url']}) | {kind} | {c.get('component') or '?'} | {c.get('kind') or '?'} | "
             f"{c.get('status') or '?'}{flag} | {(c.get('summary') or e['title']).replace('|', '/')} | "
             f"{c.get('plan') or ''} | {deps} |")
 
@@ -280,15 +325,15 @@ def row(e):
 def render(index, raw):
     L = [f"# Open pull requests and issues", "",
          f"Synced {raw['synced_at']}. `(?)`: the item changed after its classification, or has "
-         f"none. Regenerate with `tools/pr-index sync`.", ""]
+         f"none. `(activity)`: only comments, labels or the like are newer. Regenerate with `tools/pr-index sync`.", ""]
 
     def section(title, items):
         if not items:
             return
         L.extend([f"## {title} ({len(items)})", "",
-                  "| Item | Type | Area | Kind | Status | Summary | Plan | Depends on |",
+                  "| Item | Type | Component | Kind | Status | Summary | Plan | Depends on |",
                   "| --- | --- | --- | --- | --- | --- | --- | --- |"])
-        for e in sorted(items, key=lambda e: (e["cls"] or {}).get("area") or "~"):
+        for e in sorted(items, key=lambda e: (e["cls"] or {}).get("component") or "~"):
             L.append(row(e))
         L.append("")
 
@@ -301,7 +346,7 @@ def render(index, raw):
     for e in vals:
         t = (e["cls"] or {}).get("target") or e.get("milestone") or "unclassified"
         targets.setdefault(t, []).append(e)
-    order = ["1.37.4", "1.38", "1.38.1", "1.39", "later", "n/a", "unclassified"]
+    order = ["1.37.4", "after 1.37.4", "1.38", "1.38.1", "1.39", "later", "n/a", "unclassified"]
     for t in sorted(targets, key=lambda t: order.index(t) if t in order else len(order)):
         section(f"Target {t}", [e for e in targets[t]
                                 if not status(e, "needs-maintainer") and not status(e, "blocked")])

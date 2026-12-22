@@ -64,6 +64,7 @@ is the task ledger and `tools/inbox` the message bus that agents share
 `tools/hooks/` installs the Claude Code hooks that feed them (`make hooks-install`).
 `tools/pr-index` keeps a local index of the open pull requests and issues of the FreeUnit
 repositories, with a classification per item, in `run/index/INDEX.md` (`tools/pr-index sync`).
+The fields and their words are in [docs/issue-classification.md](docs/issue-classification.md).
 `run/` does not survive a cloud container: `pr-index export` and `import` carry the
 classification to an artifact database and back.
 `tools/check-public.sh` fails when a file to be committed carries a private detail
