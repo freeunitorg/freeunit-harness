@@ -111,6 +111,9 @@ file" is a strong sign that the finding is invented, but read it anyway.
 the same minute. The "retry after" in the refusal is not a reset time: it was
 always 62 to 75 minutes from the call. Do not try a model with one word first,
 the refusal comes at once and costs nothing.
+In a cloud container all six free models refused the very first call (December
+2026). The limit probably counts the shared outgoing address (not verified), so
+run the votes on a machine with an address of its own.
 
 **A refusal of the whole free tier outside the client is a gate, not an outage.**
 Since 2026-10-03 the free models answer only from within OpenCode. The older
