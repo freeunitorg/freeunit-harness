@@ -19,11 +19,12 @@ training. That holds for the question, too: a hint from a private note leaks it.
 
 ## Steps
 
-There are two ways to a model, and one run can mix them:
+There are three ways to a model, and one run can mix them:
 
 | Model name | How | The model sees | Needs |
 |---|---|---|---|
 | `opencode/<id>-free` | the OpenCode client | the whole source, which it reads itself | OpenCode 2 (checked with 2.6.7; npm package `@opencode/cli`), on `PATH` or named in `OPENCODE` |
+| `opencode+openrouter/<vendor>/<id>:free` | the OpenCode client with a model of OpenRouter | the whole source, which it reads itself | both: OpenCode 2 and the OpenRouter key |
 | `openrouter/<vendor>/<id>:free` | one API request | the diffs with the whole changed functions, nothing else | an OpenRouter key in `OPENROUTER_API_KEY` |
 
 `tools/model-quorum --help` has every option.
@@ -61,8 +62,8 @@ tools/model-quorum run rootfs -m opencode/big-pickle -m opencode/iceman-free -m 
 From a cloud container use OpenRouter:
 
 ```bash
-tools/model-quorum run rootfs --jobs 2 --timeout 1200 \
-  -m openrouter/nvidia/nemotron-3-ultra-550b-a55b:free -m openrouter/z-ai/glm-5.3:free
+tools/model-quorum run rootfs --jobs 2 --timeout 1800 \
+  -m opencode+openrouter/nvidia/nemotron-3.5-super-vl:free -m opencode+openrouter/z-ai/glm-5.3:free
 ```
 
 Each model gets its own process, session and empty home, and sees no other
@@ -137,7 +138,8 @@ run the OpenCode votes on a machine with an address of its own.
 
 **OpenRouter limits.** 20 requests a minute and 1000 a day for all `:free` models
 of an account together (50 a day before 10 credits were bought). A second key
-does not help. A provider can refuse on its own; the tool tries three more times
+does not help. Inside OpenCode each step of a model is a
+request: a review takes some tens of them, so use `--jobs 2` at most. A provider can refuse on its own; the tool tries three more times
 and then records the model as unavailable. Some models think for ten minutes, so
 allow 20.
 

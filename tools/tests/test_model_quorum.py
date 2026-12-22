@@ -249,6 +249,19 @@ class QuorumTest(unittest.TestCase):
         self.assertIn("int f(void)", text)
         self.assertNotIn("The current directory holds", text)
 
+    def test_openrouter_model_inside_opencode(self):
+        self.prepared()
+        self.assertIn("vote", self.cli("run", "t", "-m", "opencode+openrouter/good/a:free", code=1))
+        with open(os.path.join(self.bin, "calls")) as f: call = json.loads(f.read())
+        own = call["config"]["providers"]
+        self.assertEqual((call["model"], list(own), list(own["quorum"]["models"])), ("quorum/good/a:free", ["quorum"], ["good/a:free"]))
+        self.assertIn("QUORUM_ROUTER_KEY", call["env"])
+        self.assertNotIn("OPENROUTER_API_KEY", call["env"])          # it would switch on the paid models, too
+        for base, _, files in os.walk(os.path.join(self.tmp, "q")):  # the key is in no file
+            for x in files:
+                with open(os.path.join(base, x), "rb") as f: self.assertNotIn(b'"secret"', f.read(), x)
+        self.assertIn("not a free model", self.cli("run", "t", "-m", "opencode+openrouter/good/a", code=1))
+
     def test_add_takes_a_review_made_elsewhere(self):
         self.prepared()
         targets = {x: c["target"] for x, c in mq.packet("t")["changes"].items()}

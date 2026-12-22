@@ -7,7 +7,8 @@
   model-quorum prompt <run>  print the prompt; read it before the first vote
   model-quorum run <run> -m PROVIDER/MODEL ... [--jobs N] [--timeout SEC] [--retry-void] [--allow-paid]
                              ask each model once. opencode/<id> runs in OpenCode, in its own session and empty home, and
-                             can read the code. openrouter/<id>:free is one API request and sees the changed functions only
+                             can read the code. openrouter/<id>:free is one API request and sees the changed functions only.
+                             opencode+openrouter/<id>:free is the same OpenRouter model inside OpenCode, so it can read the code
   model-quorum add <run> FILE
                              take a review made elsewhere (dsh, for example) in the fu-findings/1 format as one more voter;
                              FILE is the JSON, or a text whose last ```json block is it
@@ -41,8 +42,9 @@ SCHEMA = "fu-findings/1"
 URL = "https://github.com/freeunitorg/freeunit"
 EMBED_MAX = 200_000                                                # bytes of diffs that go into the prompt itself
 SEVERITIES = ("blocker", "important", "minor")
-FREE = re.compile(r"opencode/(big-pickle|[\w.-]+-free)(#\w+)?|openrouter/[\w.-]+/[\w.-]+:free")
-ROUTER = "https://openrouter.ai/api/v1/chat/completions"
+FREE = re.compile(r"opencode/(big-pickle|[\w.-]+-free)(#\w+)?|(opencode\+)?openrouter/[\w.-]+/[\w.-]+:free")
+ROUTER = "https://openrouter.ai/api/v1"
+VIA = "opencode+openrouter/"
 WAITS = (15, 30, 60)                                               # seconds before each new try after a refusal of OpenRouter
 RUN_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 LABEL = re.compile(r"[A-Z][A-Z0-9]{0,7}")
@@ -340,10 +342,16 @@ def judge(p, tree, seen, findings, choice, problem):
 
 # ---- run ----
 
-def config():
+def config(model=""):
     allow = [{"action": a, "resource": "*", "effect": "allow"} for a in ("read", "glob", "grep")]
     # The title agent would send the prompt to a model of OpenCode's own choice, a paid one with some providers.
-    return {"$schema": "https://opencode.ai/config.json", "agents": {"title": {"disabled": True}, "quorum": {
+    # A provider of our own with this one model: OpenCode has no other model of OpenRouter to fall back to, so no paid one.
+    # The key is a reference to the environment; its value is in no file.
+    own = {} if not model.startswith(VIA) else {"providers": {"quorum": {
+        "name": "OpenRouter", "package": "@opencode/ai/providers/openai-compatible",
+        "settings": {"baseURL": ROUTER, "apiKey": "{env:QUORUM_ROUTER_KEY}"},
+        "models": {model[len(VIA):]: {"capabilities": {"tools": True, "input": ["text"], "output": ["text"]}, "limit": {"context": 256000, "output": 64000}}}}}}
+    return {"$schema": "https://opencode.ai/config.json", **own, "agents": {"title": {"disabled": True}, "quorum": {
         "description": "Read-only reviewer", "mode": "primary", "system": SYSTEM,
         "permissions": [{"action": "*", "resource": "*", "effect": "deny"}, *allow,
                         {"action": "external_directory", "resource": "*", "effect": "deny"}]}}}
@@ -360,7 +368,7 @@ def stream(model, text, timeout, raw):
     a busy provider sends blank lines for many minutes, so a socket timeout alone never comes."""
     body = {"model": model.partition("/")[2], "stream": True, "usage": {"include": True}, "max_tokens": 100000,
             "messages": [{"role": "system", "content": DIRECT_SYSTEM}, {"role": "user", "content": text}]}
-    req = urllib.request.Request(ROUTER, json.dumps(body).encode(), {"Content-Type": "application/json",
+    req = urllib.request.Request(ROUTER + "/chat/completions", json.dumps(body).encode(), {"Content-Type": "application/json",
                                  "Authorization": "Bearer " + (os.environ.get("OPENROUTER_API_KEY") or "placeholder")})
     start, out, finish, usage = time.monotonic(), [], None, {}
     try:
@@ -403,13 +411,14 @@ def ask(name, model, text, timeout):
     """One OpenCode process with an empty home. Returns (raw answer, error or None, facts) and leaves the raw files."""
     d, at = run_dir(name), attempt(name, model)
     home = os.path.join(at, "home")
-    save(os.path.join(home, ".config", "opencode", "opencode.json"), config())
+    save(os.path.join(home, ".config", "opencode", "opencode.json"), config(model))
     save(os.path.join(at, "prompt.txt"), text)
     env = {k: os.environ[k] for k in ENV_KEEP if k in os.environ}
     os.makedirs(os.path.join(at, "tmp"))                           # OpenCode lets a session read its own directory in here
     env.update(HOME=home, TMPDIR=os.path.join(at, "tmp"), OPENCODE_DISABLE_PROJECT_CONFIG="1", OPENCODE_DISABLE_AUTOUPDATE="1")
+    if model.startswith(VIA): env["QUORUM_ROUTER_KEY"] = os.environ.get("OPENROUTER_API_KEY") or "placeholder"
     cmd = [*shlex.split(os.environ.get("OPENCODE") or "opencode"), "run", "--standalone", "--archived", "--title", "quorum",
-           "--agent", "quorum", "--model", model, "--format", "json"]
+           "--agent", "quorum", "--model", model.replace(VIA, "quorum/", 1), "--format", "json"]
     late = False
     with open(os.path.join(at, "prompt.txt"), "rb") as i, open(os.path.join(at, "events.jsonl"), "wb") as o, open(os.path.join(at, "stderr.txt"), "wb") as e:
         try: proc = subprocess.Popen(cmd, stdin=i, stdout=o, stderr=e, cwd=os.path.join(d, "tree"), env=env, start_new_session=True)
