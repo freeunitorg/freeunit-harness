@@ -1,7 +1,8 @@
 FreeUnit review primer (read before every review)
 
 Repo: freeunitorg/freeunit, C web app server forked from NGINX Unit.
-Current milestone: 1.37.1, due 2026-10-30. Perf work is deferred to 1.38.
+Milestones change: `gh api repos/freeunitorg/freeunit/milestones` lists the open
+ones with their dates. A stable line (1.37) takes fixes only.
 
 Layout
 - src/            core (router, controller, http, tls, regex) and language
