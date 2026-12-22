@@ -1,0 +1,1251 @@
+{
+ "taken_at": "2026-12-22T03:12:25Z",
+ "heads": {
+  "master": "0ae73b761a21c3f2fb2d778ce8764e4cac8734ae",
+  "release_branch": "3f5e1e68aca3fb91a715a660aff1e838eae782d8",
+  "candidate": "15068e592786ddc472c738988d6cf870b9644ab7"
+ },
+ "candidate": {
+  "pr": 1138,
+  "draft": true,
+  "state": "open",
+  "merged": false,
+  "commits": 50
+ },
+ "checks": {
+  "pending": 24,
+  "skipped": 4,
+  "success": 53
+ },
+ "milestone": [
+  {
+   "number": 897,
+   "state": "closed",
+   "title": "ci: cut the runner time of pull request pipelines",
+   "is_pr": true
+  },
+  {
+   "number": 974,
+   "state": "closed",
+   "title": "Add Homebrew tap",
+   "is_pr": true
+  },
+  {
+   "number": 983,
+   "state": "closed",
+   "title": "fix: exit on a pid file failure and accept an abstract control socket",
+   "is_pr": true
+  },
+  {
+   "number": 992,
+   "state": "open",
+   "title": "feat(runtime): accept \"none\" for --pid to write no pid file",
+   "is_pr": true
+  },
+  {
+   "number": 993,
+   "state": "open",
+   "title": "feat(runtime): accept \"none\" for --control to run without the control API",
+   "is_pr": true
+  },
+  {
+   "number": 994,
+   "state": "open",
+   "title": "feat(controller): load the configuration from a --config file",
+   "is_pr": true
+  },
+  {
+   "number": 1006,
+   "state": "closed",
+   "title": "http: try the static shares and the fallback in a loop",
+   "is_pr": true
+  },
+  {
+   "number": 1019,
+   "state": "closed",
+   "title": "tls: reach the connection entry point through the backend table",
+   "is_pr": true
+  },
+  {
+   "number": 1033,
+   "state": "closed",
+   "title": "build(deps): Bump prost from 0.14.4 to 0.14.6 in /src/otel in the otel group across 1 directory",
+   "is_pr": true
+  },
+  {
+   "number": 1039,
+   "state": "closed",
+   "title": "discovery: load each language module in its own process",
+   "is_pr": true
+  },
+  {
+   "number": 1047,
+   "state": "closed",
+   "title": "Fix a startup leak with an empty environment, and zero the sendbuf state",
+   "is_pr": true
+  },
+  {
+   "number": 1052,
+   "state": "closed",
+   "title": "router: start or adopt no process for an application being freed",
+   "is_pr": true
+  },
+  {
+   "number": 1058,
+   "state": "open",
+   "title": "router: investigate delayed IPC reads while draining the event loop",
+   "is_pr": false
+  },
+  {
+   "number": 1072,
+   "state": "closed",
+   "title": "cert: check the name of a CERT_GET request in main",
+   "is_pr": true
+  },
+  {
+   "number": 1073,
+   "state": "closed",
+   "title": "cert: check the name of a CERT_GET request in main (1.37)",
+   "is_pr": true
+  },
+  {
+   "number": 1076,
+   "state": "closed",
+   "title": "libunit: close the socketpair when SO_PASSCRED setup fails (1.37)",
+   "is_pr": true
+  },
+  {
+   "number": 1078,
+   "state": "closed",
+   "title": "deps: move pin-project-lite to 0.2.19, the older versions are yanked (1.37)",
+   "is_pr": true
+  },
+  {
+   "number": 1080,
+   "state": "closed",
+   "title": "deps: move serde to 1.0.230 and serde_json to 1.0.157 (1.37)",
+   "is_pr": true
+  },
+  {
+   "number": 1081,
+   "state": "closed",
+   "title": "libunit: close the socketpair when SO_PASSCRED setup fails",
+   "is_pr": true
+  },
+  {
+   "number": 1082,
+   "state": "closed",
+   "title": "ci: remove the @claude workflow",
+   "is_pr": true
+  },
+  {
+   "number": 1084,
+   "state": "closed",
+   "title": "deps: move Wasmtime to 48.0.11 (1.37)",
+   "is_pr": true
+  },
+  {
+   "number": 1089,
+   "state": "closed",
+   "title": "ci: download Wasmtime from GitHub when the mirror does not have it",
+   "is_pr": true
+  },
+  {
+   "number": 1091,
+   "state": "closed",
+   "title": "ci: remove the @claude workflow (1.37)",
+   "is_pr": true
+  },
+  {
+   "number": 1092,
+   "state": "closed",
+   "title": "build(deps): backport Dependabot updates from master (1.37)",
+   "is_pr": true
+  },
+  {
+   "number": 1094,
+   "state": "closed",
+   "title": "build(deps): Bump the otel group across 2 directories with 2 updates",
+   "is_pr": true
+  },
+  {
+   "number": 1095,
+   "state": "closed",
+   "title": "conn: bound a sendfile() write by the write limit",
+   "is_pr": true
+  },
+  {
+   "number": 1096,
+   "state": "closed",
+   "title": "ci: run the Alpine timing tests on Alpine 3.25",
+   "is_pr": true
+  },
+  {
+   "number": 1097,
+   "state": "closed",
+   "title": "wasm-wasi-component: give request header values to http as bytes",
+   "is_pr": true
+  },
+  {
+   "number": 1098,
+   "state": "closed",
+   "title": "wasm-wasi-component: give request header values to http as bytes (1.37)",
+   "is_pr": true
+  },
+  {
+   "number": 1099,
+   "state": "closed",
+   "title": "script: refuse a store message in more than one buffer",
+   "is_pr": true
+  },
+  {
+   "number": 1100,
+   "state": "closed",
+   "title": "store: close GET request descriptors in the handler, refuse a second buffer for scripts",
+   "is_pr": true
+  },
+  {
+   "number": 1102,
+   "state": "closed",
+   "title": "router: the idle timer can stop a process that just took a request (500, or a stranded request)",
+   "is_pr": false
+  },
+  {
+   "number": 1103,
+   "state": "closed",
+   "title": "router: the idle timer breaks multi-context applications (counter wraps, app goes dead, immediate 503)",
+   "is_pr": false
+  },
+  {
+   "number": 1104,
+   "state": "closed",
+   "title": "build(deps): Bump the minor-and-patch group across 4 directories with 12 updates",
+   "is_pr": true
+  },
+  {
+   "number": 1106,
+   "state": "closed",
+   "title": "unitctl: connect to abstract control sockets",
+   "is_pr": true
+  },
+  {
+   "number": 1110,
+   "state": "closed",
+   "title": "test: read the proxy header timeout memory once it is settled",
+   "is_pr": true
+  },
+  {
+   "number": 1111,
+   "state": "closed",
+   "title": "router: keep a process that the idle timer stops until it exits",
+   "is_pr": true
+  },
+  {
+   "number": 1114,
+   "state": "closed",
+   "title": "docker: update the NTS PHP 8.6 base to 8.6.1",
+   "is_pr": true
+  },
+  {
+   "number": 1115,
+   "state": "closed",
+   "title": "build(deps): Bump softprops/action-gh-release from 3.0.5 to 3.0.6",
+   "is_pr": true
+  },
+  {
+   "number": 1119,
+   "state": "closed",
+   "title": "deps: move Wasmtime to 48.0.12",
+   "is_pr": true
+  },
+  {
+   "number": 1122,
+   "state": "closed",
+   "title": "Fix leaks and use-after-free found by the bug hunt (router, controller, Python, libunit, isolation)",
+   "is_pr": true
+  },
+  {
+   "number": 1123,
+   "state": "closed",
+   "title": "discovery: quiet SIGCHLD notice; cover discovery in the syscall gate",
+   "is_pr": true
+  },
+  {
+   "number": 1124,
+   "state": "closed",
+   "title": "contrib: bump libunit-wasm to 0.6.0",
+   "is_pr": true
+  },
+  {
+   "number": 1125,
+   "state": "closed",
+   "title": "http: close an idle connection of a listener that lost \"tls\"",
+   "is_pr": true
+  },
+  {
+   "number": 1126,
+   "state": "closed",
+   "title": "test: build the wasm guest fixture for wasm32-wasip1",
+   "is_pr": true
+  },
+  {
+   "number": 1127,
+   "state": "closed",
+   "title": "[1.37] libunit-wasm 0.6.0 and wasm32-wasip1",
+   "is_pr": true
+  },
+  {
+   "number": 1128,
+   "state": "closed",
+   "title": "test: compare the abstract socket bind error with the libc's strerror()",
+   "is_pr": true
+  },
+  {
+   "number": 1129,
+   "state": "open",
+   "title": "docker: warn when several .json files replace each other; document initial config",
+   "is_pr": true
+  },
+  {
+   "number": 1131,
+   "state": "open",
+   "title": "Isolation: unmount what was mounted behind a link in the rootfs",
+   "is_pr": true
+  },
+  {
+   "number": 1132,
+   "state": "open",
+   "title": "fix(proxy): release the request once when a chunk header fails",
+   "is_pr": true
+  },
+  {
+   "number": 1133,
+   "state": "open",
+   "title": "fix(sockaddr): keep the \"@\" of an abstract socket in the parsed string",
+   "is_pr": true
+  },
+  {
+   "number": 1134,
+   "state": "open",
+   "title": "docs: correct the abstract socket version and the PHP minimums",
+   "is_pr": true
+  },
+  {
+   "number": 1135,
+   "state": "open",
+   "title": "Python: ignore the body of an ASGI WebSocket handshake",
+   "is_pr": true
+  },
+  {
+   "number": 1136,
+   "state": "open",
+   "title": "fix(router): keep the queue of a restarted application for its requests",
+   "is_pr": true
+  },
+  {
+   "number": 1137,
+   "state": "open",
+   "title": "fix(router): end a configuration apply with the task of the engine",
+   "is_pr": true
+  },
+  {
+   "number": 1138,
+   "state": "open",
+   "title": "release: 1.37.4 candidate (backport batch + release prep)",
+   "is_pr": true
+  }
+ ],
+ "commits": [
+  {
+   "sha": "0ae73b761a21c3f2fb2d778ce8764e4cac8734ae",
+   "date": "2026-12-20T23:51:42+01:00",
+   "subject": "build(deps): Bump softprops/action-gh-release from 3.0.5 to 3.0.6",
+   "pr": 1115
+  },
+  {
+   "sha": "6c4bd867a17bbed689f7508cfa9d49399bd4c261",
+   "date": "2026-12-20T23:46:58+01:00",
+   "subject": "router: keep a process that the idle timer stops until it exits",
+   "pr": 1111
+  },
+  {
+   "sha": "fb6cb2fa3fba2d97d04d5597fa17dace20534e83",
+   "date": "2026-12-20T23:06:50+01:00",
+   "subject": "test: compare the abstract socket bind error with the libc's strerror()",
+   "pr": 1128
+  },
+  {
+   "sha": "d13ee448c43cd154e925822be2d89a08b00bdaed",
+   "date": "2026-12-20T22:07:45+01:00",
+   "subject": "libunit: close the socketpair when SO_PASSCRED setup fails",
+   "pr": 1081
+  },
+  {
+   "sha": "6b65e2158cb61f6c9fe0288f906f3425b0b83ff4",
+   "date": "2026-12-20T21:19:42+01:00",
+   "subject": "router: start or adopt no process for an application being freed",
+   "pr": 1052
+  },
+  {
+   "sha": "2cce4dc3b12e4c129d0dd7e45981f710fe367b35",
+   "date": "2026-12-20T20:52:43+01:00",
+   "subject": "test: read the proxy header timeout memory once it is settled",
+   "pr": 1110
+  },
+  {
+   "sha": "f023c084aa602efd7524cb346cb8935f924b6b7e",
+   "date": "2026-12-20T20:35:00+01:00",
+   "subject": "ci: link the wasm32-wasip1 builtins to the wasm32-wasi ones",
+   "pr": 1126
+  },
+  {
+   "sha": "905893fd9373ff71642e2352be1267debc4e59a5",
+   "date": "2026-12-20T20:35:00+01:00",
+   "subject": "test: build the wasm guest fixture for wasm32-wasip1",
+   "pr": 1126
+  },
+  {
+   "sha": "8f92bbe785192086990963b5d01f5d57d7ec0017",
+   "date": "2026-12-20T19:56:42+01:00",
+   "subject": "contrib: bump libunit-wasm to 0.6.0",
+   "pr": 1124
+  },
+  {
+   "sha": "9a16e9b15ad9df7ae810771cee99277dc31eb1d2",
+   "date": "2026-12-20T19:10:08+01:00",
+   "subject": "Python: mark an ASGI WebSocket disconnected when a receive() waits",
+   "pr": 1122
+  },
+  {
+   "sha": "b9a6ea0cf907d0cf11767fc3ef98d5c113babd9b",
+   "date": "2026-12-20T19:10:08+01:00",
+   "subject": "Port: keep the order of a suspended message and dropped ones",
+   "pr": 1122
+  },
+  {
+   "sha": "8f6baa5da2932d5d013107fd93bc3000e39bc41a",
+   "date": "2026-12-20T19:10:08+01:00",
+   "subject": "Python: serve every ASGI receive() waiter from one body delivery",
+   "pr": 1122
+  },
+  {
+   "sha": "76ae587265eb70b8e75c985a47ad22c5ca300dc1",
+   "date": "2026-12-20T19:10:08+01:00",
+   "subject": "Port: count dropped markers in from_socket, not in a new field",
+   "pr": 1122
+  },
+  {
+   "sha": "b3cee1132db4b7841085b1d58442078343d93568",
+   "date": "2026-12-20T19:10:08+01:00",
+   "subject": "Ruby: allocate the input and error stream binding with libunit",
+   "pr": 1122
+  },
+  {
+   "sha": "3389579341ef56dc651d1e48ee4377a93f3a6fc6",
+   "date": "2026-12-20T19:10:08+01:00",
+   "subject": "Isolation: unmount rootfs destinations without following symlinks",
+   "pr": 1122
+  },
+  {
+   "sha": "6d35afbc7ac6be4ef80edad36daad7cd0af533ce",
+   "date": "2026-12-20T19:10:08+01:00",
+   "subject": "Wasm: stop reading the body after the guest ends the response",
+   "pr": 1122
+  },
+  {
+   "sha": "114913aed29e3b8e5341cb5f771f5fbc896b1f7f",
+   "date": "2026-12-20T19:10:08+01:00",
+   "subject": "Ruby: free the thread contexts after ruby_cleanup()",
+   "pr": 1122
+  },
+  {
+   "sha": "3c6ae49cab4e7f2199a5d3f1fd621fd287457a6a",
+   "date": "2026-12-20T19:10:08+01:00",
+   "subject": "Perl: free the responder reference of a delayed response",
+   "pr": 1122
+  },
+  {
+   "sha": "ce7fb55472afabd1072830ec318ccde6c4abc024",
+   "date": "2026-12-20T19:10:08+01:00",
+   "subject": "libunit: remove a segment whose send failed under the mutex",
+   "pr": 1122
+  },
+  {
+   "sha": "d2b64c098dc9a21e6d024a46f88232408f8021d8",
+   "date": "2026-12-20T19:10:08+01:00",
+   "subject": "Python: free the WSGI status string when its code is not a number",
+   "pr": 1122
+  },
+  {
+   "sha": "cfdb4287a3f67d8852ea65bd4cb9f5e15506c426",
+   "date": "2026-12-20T19:10:08+01:00",
+   "subject": "Python: refuse ASGI calls on a finished request",
+   "pr": 1122
+  },
+  {
+   "sha": "647f7bac65e0601d94918375337524fcba70f9c6",
+   "date": "2026-12-20T19:10:08+01:00",
+   "subject": "Controller: stop the read timer once a request is read",
+   "pr": 1122
+  },
+  {
+   "sha": "4bf037f5bc42e0518783dee63a58a5c4b79aea57",
+   "date": "2026-12-20T19:10:08+01:00",
+   "subject": "Test: start the listen_threads failed apply test from one thread",
+   "pr": 1122
+  },
+  {
+   "sha": "2c3c9b6d56fbebeeca61785d7a2afe336c0650cc",
+   "date": "2026-12-20T19:10:08+01:00",
+   "subject": "HTTP: free the pool of an upstream connection that was not made",
+   "pr": 1122
+  },
+  {
+   "sha": "517b7f297e52bdeb3eed153bad638117518fd4a7",
+   "date": "2026-12-20T19:10:08+01:00",
+   "subject": "HTTP: complete the response buffers when a chunk header fails",
+   "pr": 1122
+  },
+  {
+   "sha": "7db24aba1b55696047d42789a2e1e0c9d2378696",
+   "date": "2026-12-20T19:10:08+01:00",
+   "subject": "Port: keep reading after a socket message cannot be suspended",
+   "pr": 1122
+  },
+  {
+   "sha": "b507de68e06821dd258730759fcf94246400a6e9",
+   "date": "2026-12-20T19:10:08+01:00",
+   "subject": "Router: free the njs VM of a configuration that is dropped",
+   "pr": 1122
+  },
+  {
+   "sha": "818fb910ae318ad46fbad081f9f1477597d57c7a",
+   "date": "2026-12-20T19:10:08+01:00",
+   "subject": "Router: release the applications of a failed configuration once",
+   "pr": 1122
+  },
+  {
+   "sha": "3e6a4e4fdddb5e9714216a946f0c2dd51a52aa60",
+   "date": "2026-12-20T19:10:08+01:00",
+   "subject": "Router: free the pending listen sockets of a failed configuration",
+   "pr": 1122
+  },
+  {
+   "sha": "7afa0fbedbec9574f06771af20ae9f1c26c4aa00",
+   "date": "2026-12-20T19:10:08+01:00",
+   "subject": "Router: free the engines of a configuration that failed to apply",
+   "pr": 1122
+  },
+  {
+   "sha": "045bfb303818e1457fb237f51a89d506f21083f1",
+   "date": "2026-12-20T18:23:54+01:00",
+   "subject": "http: close an idle connection of a listener that lost \"tls\"",
+   "pr": 1125
+  },
+  {
+   "sha": "8d2a1395b8c9b0e74140500aa3d1cbcc736664b6",
+   "date": "2026-12-20T18:14:27+01:00",
+   "subject": "deps: move Wasmtime to 48.0.12",
+   "pr": 1119
+  },
+  {
+   "sha": "73622acb774f66b4b6e03df78c8e54ada458b365",
+   "date": "2026-12-20T17:50:55+01:00",
+   "subject": "ci: run the syscall gate when the stub module changes",
+   "pr": 1123
+  },
+  {
+   "sha": "8efa88a7135135bb1fd13518a2d421c7975de7e6",
+   "date": "2026-12-20T17:50:55+01:00",
+   "subject": "test/syscalls: load a stub module, so discovery is in the trace",
+   "pr": 1123
+  },
+  {
+   "sha": "f97b48270462b9aa5d84b20c189b3550a0961836",
+   "date": "2026-12-20T17:50:55+01:00",
+   "subject": "discovery: do not log the SIGCHLD of its children as a notice",
+   "pr": 1123
+  },
+  {
+   "sha": "afa34e9fe1d111bd5c89191675862d19c968f470",
+   "date": "2026-12-20T17:17:59+01:00",
+   "subject": "tls: reach the connection entry point through the backend table",
+   "pr": 1019
+  },
+  {
+   "sha": "895b8689923940a0e52c7a270939933d6eef7160",
+   "date": "2026-12-20T16:44:34+01:00",
+   "subject": "discovery: load each language module in its own process",
+   "pr": 1039
+  },
+  {
+   "sha": "de90e363032a8c8b652312fc3f566061829058f2",
+   "date": "2026-12-18T10:54:30+01:00",
+   "subject": "docker: update the NTS PHP 8.6 base to 8.6.1",
+   "pr": 1114
+  },
+  {
+   "sha": "ce096faa4858d47e27170dff166dc2ebcc89e76d",
+   "date": "2026-12-18T09:53:57+01:00",
+   "subject": "Fix a startup leak with an empty environment, and zero the sendbuf state",
+   "pr": 1047
+  },
+  {
+   "sha": "93165e37e4661defcb3ce82217b869138df01a3c",
+   "date": "2026-12-18T02:15:11+01:00",
+   "subject": "ci: cut the runner time of pull request pipelines",
+   "pr": 897
+  },
+  {
+   "sha": "eed203d36f029ab2254e1f3dd960f349be9e5955",
+   "date": "2026-12-18T00:59:35+01:00",
+   "subject": "unitctl: connect to abstract control sockets",
+   "pr": 1106
+  },
+  {
+   "sha": "802499a882bc0083b0ead7d5740e3f55dfcfce70",
+   "date": "2026-12-18T00:53:56+01:00",
+   "subject": "http: try the static shares and the fallback in a loop",
+   "pr": 1006
+  },
+  {
+   "sha": "f390a091ae7cd65ba09647b96a057706a81be3fa",
+   "date": "2026-12-18T00:36:25+01:00",
+   "subject": "build(deps): Bump the minor-and-patch group across 4 directories with 12 updates",
+   "pr": 1104
+  },
+  {
+   "sha": "657cfee93af45a1dd4be5c1877443ee76c4d6c05",
+   "date": "2026-12-17T23:43:08+01:00",
+   "subject": "build(deps): Bump the otel group across 2 directories with 2 updates",
+   "pr": 1094
+  },
+  {
+   "sha": "f6396121712cab4eaa4ad866ad1292d7035ab31e",
+   "date": "2026-12-17T22:58:18+01:00",
+   "subject": "ci: run the Alpine timing tests on Alpine 3.25",
+   "pr": 1096
+  },
+  {
+   "sha": "87aded98b51cf84332d04ce697e03ecbc1dbbe7e",
+   "date": "2026-12-17T19:33:16+01:00",
+   "subject": "ci: run the arm/v7 timing leg under qemu when the host has no AArch32",
+   "pr": 1101
+  },
+  {
+   "sha": "ecb16cbfd9d771dc847932c48e6528d9fcec1dc1",
+   "date": "2026-12-17T17:10:10+01:00",
+   "subject": "store: close the descriptors of a GET request in the handler",
+   "pr": 1100
+  },
+  {
+   "sha": "21eff9083d8e52b503f3d8c78a4364b8cac11716",
+   "date": "2026-12-17T17:10:10+01:00",
+   "subject": "script: refuse a store message in more than one buffer",
+   "pr": 1100
+  },
+  {
+   "sha": "e749e9bfa02fe486ed329350de3a06114d72291a",
+   "date": "2026-12-17T14:04:44+01:00",
+   "subject": "conn: bound a sendfile() write by the write limit",
+   "pr": 1095
+  },
+  {
+   "sha": "fc081fb75819c1286b2bc88579277b6c5412d0bd",
+   "date": "2026-12-17T12:46:48+01:00",
+   "subject": "cert: check the name of a CERT_GET request in main",
+   "pr": 1072
+  },
+  {
+   "sha": "a6d72cfb6990e58befb44a1a9852617308fc749d",
+   "date": "2026-12-17T04:11:39+01:00",
+   "subject": "wasm-wasi-component: give request header values to http as bytes",
+   "pr": 1097
+  },
+  {
+   "sha": "b4b1bc8ad50c3d337b9ebd4ded969065f0fc7b35",
+   "date": "2026-12-17T01:52:21+01:00",
+   "subject": "fix: exit on a pid file failure and accept an abstract control socket",
+   "pr": 983
+  },
+  {
+   "sha": "575571d08f8550b5dfe12bfb72923a68784ec744",
+   "date": "2026-12-17T01:16:37+01:00",
+   "subject": "build(deps): Bump taiki-e/install-action from 2.90.0 to 2.90.12",
+   "pr": 1055
+  },
+  {
+   "sha": "9b15ef750b2885e6b7b1e7564145e314f69fa1e4",
+   "date": "2026-12-17T01:16:07+01:00",
+   "subject": "build(deps): Bump softprops/action-gh-release from 3.0.4 to 3.0.5",
+   "pr": 1054
+  },
+  {
+   "sha": "d963bac4b5ac513b33eecad37e0f3398287e3618",
+   "date": "2026-12-17T01:07:32+01:00",
+   "subject": "ci: remove the @claude workflow",
+   "pr": 1082
+  },
+  {
+   "sha": "63803682c72c4f8c7e6bb6c41bf5fbfbbccb69b5",
+   "date": "2026-12-17T00:20:56+01:00",
+   "subject": "deps: move Wasmtime to 48.0.11",
+   "pr": 1089
+  },
+  {
+   "sha": "6f796fda1da9a151af82e4262c4effd3ada01065",
+   "date": "2026-12-17T00:20:56+01:00",
+   "subject": "ci: download Wasmtime from GitHub when the mirror does not have it",
+   "pr": 1089
+  },
+  {
+   "sha": "1c95c71e602ab2adf9e0dc252a66ab716eaa8c08",
+   "date": "2026-12-17T00:20:56+01:00",
+   "subject": "deps: move serde to 1.0.230 and serde_json to 1.0.157",
+   "pr": 1089
+  },
+  {
+   "sha": "8697a33ae421100c04bbaafcb568583b04019f02",
+   "date": "2026-12-16T04:28:42+01:00",
+   "subject": "deps: move pin-project-lite to 0.2.19, the older versions are yanked",
+   "pr": 1077
+  },
+  {
+   "sha": "944a356d54cf30c0f7b2cb7eac9ef832b1e60e3a",
+   "date": "2026-12-13T19:37:58+01:00",
+   "subject": "docs: remove private host names from the PCRE2 JIT benchmark",
+   "pr": 1065
+  },
+  {
+   "sha": "e3755a5a0f3c2247cbc3929ac000cb8854e8e7b6",
+   "date": "2026-12-13T19:35:20+01:00",
+   "subject": "docs: adopt FreeUnit principles for contributors and reviewers",
+   "pr": 1064
+  }
+ ],
+ "picked": [
+  "944a356d54cf30c0f7b2cb7eac9ef832b1e60e3a",
+  "afa34e9fe1d111bd5c89191675862d19c968f470",
+  "0ae73b761a21c3f2fb2d778ce8764e4cac8734ae",
+  "6c4bd867a17bbed689f7508cfa9d49399bd4c261",
+  "fb6cb2fa3fba2d97d04d5597fa17dace20534e83",
+  "d13ee448c43cd154e925822be2d89a08b00bdaed",
+  "6b65e2158cb61f6c9fe0288f906f3425b0b83ff4",
+  "2cce4dc3b12e4c129d0dd7e45981f710fe367b35",
+  "f023c084aa602efd7524cb346cb8935f924b6b7e",
+  "905893fd9373ff71642e2352be1267debc4e59a5",
+  "8f92bbe785192086990963b5d01f5d57d7ec0017",
+  "9a16e9b15ad9df7ae810771cee99277dc31eb1d2",
+  "b9a6ea0cf907d0cf11767fc3ef98d5c113babd9b",
+  "8f6baa5da2932d5d013107fd93bc3000e39bc41a",
+  "76ae587265eb70b8e75c985a47ad22c5ca300dc1",
+  "b3cee1132db4b7841085b1d58442078343d93568",
+  "3389579341ef56dc651d1e48ee4377a93f3a6fc6",
+  "6d35afbc7ac6be4ef80edad36daad7cd0af533ce",
+  "114913aed29e3b8e5341cb5f771f5fbc896b1f7f",
+  "3c6ae49cab4e7f2199a5d3f1fd621fd287457a6a",
+  "ce7fb55472afabd1072830ec318ccde6c4abc024",
+  "d2b64c098dc9a21e6d024a46f88232408f8021d8",
+  "cfdb4287a3f67d8852ea65bd4cb9f5e15506c426",
+  "647f7bac65e0601d94918375337524fcba70f9c6",
+  "4bf037f5bc42e0518783dee63a58a5c4b79aea57",
+  "2c3c9b6d56fbebeeca61785d7a2afe336c0650cc",
+  "517b7f297e52bdeb3eed153bad638117518fd4a7",
+  "7db24aba1b55696047d42789a2e1e0c9d2378696",
+  "b507de68e06821dd258730759fcf94246400a6e9",
+  "818fb910ae318ad46fbad081f9f1477597d57c7a",
+  "3e6a4e4fdddb5e9714216a946f0c2dd51a52aa60",
+  "7afa0fbedbec9574f06771af20ae9f1c26c4aa00",
+  "045bfb303818e1457fb237f51a89d506f21083f1",
+  "8d2a1395b8c9b0e74140500aa3d1cbcc736664b6",
+  "73622acb774f66b4b6e03df78c8e54ada458b365",
+  "8efa88a7135135bb1fd13518a2d421c7975de7e6",
+  "f97b48270462b9aa5d84b20c189b3550a0961836",
+  "895b8689923940a0e52c7a270939933d6eef7160",
+  "de90e363032a8c8b652312fc3f566061829058f2",
+  "ce096faa4858d47e27170dff166dc2ebcc89e76d",
+  "eed203d36f029ab2254e1f3dd960f349be9e5955",
+  "802499a882bc0083b0ead7d5740e3f55dfcfce70",
+  "f390a091ae7cd65ba09647b96a057706a81be3fa",
+  "657cfee93af45a1dd4be5c1877443ee76c4d6c05",
+  "ecb16cbfd9d771dc847932c48e6528d9fcec1dc1",
+  "21eff9083d8e52b503f3d8c78a4364b8cac11716",
+  "e749e9bfa02fe486ed329350de3a06114d72291a",
+  "b4b1bc8ad50c3d337b9ebd4ded969065f0fc7b35",
+  "fc081fb75819c1286b2bc88579277b6c5412d0bd"
+ ],
+ "prs": {
+  "897": {
+   "title": "ci: cut the runner time of pull request pipelines",
+   "state": "closed",
+   "merged": true,
+   "base": "master",
+   "mergeable_state": "unknown",
+   "merge_commit_sha": "93165e37e4661defcb3ce82217b869138df01a3c"
+  },
+  "974": {
+   "title": "Add Homebrew tap",
+   "state": "closed",
+   "merged": false,
+   "base": "pkg/homebrew-tap",
+   "mergeable_state": "dirty",
+   "merge_commit_sha": null
+  },
+  "983": {
+   "title": "fix: exit on a pid file failure and accept an abstract control socket",
+   "state": "closed",
+   "merged": true,
+   "base": "master",
+   "mergeable_state": "unknown",
+   "merge_commit_sha": "b4b1bc8ad50c3d337b9ebd4ded969065f0fc7b35"
+  },
+  "992": {
+   "title": "feat(runtime): accept \"none\" for --pid to write no pid file",
+   "state": "open",
+   "merged": false,
+   "base": "master",
+   "mergeable_state": "dirty",
+   "merge_commit_sha": null
+  },
+  "993": {
+   "title": "feat(runtime): accept \"none\" for --control to run without the control API",
+   "state": "open",
+   "merged": false,
+   "base": "master",
+   "mergeable_state": "dirty",
+   "merge_commit_sha": null
+  },
+  "994": {
+   "title": "feat(controller): load the configuration from a --config file",
+   "state": "open",
+   "merged": false,
+   "base": "master",
+   "mergeable_state": "dirty",
+   "merge_commit_sha": null
+  },
+  "1006": {
+   "title": "http: try the static shares and the fallback in a loop",
+   "state": "closed",
+   "merged": true,
+   "base": "master",
+   "mergeable_state": "unknown",
+   "merge_commit_sha": "802499a882bc0083b0ead7d5740e3f55dfcfce70"
+  },
+  "1019": {
+   "title": "tls: reach the connection entry point through the backend table",
+   "state": "closed",
+   "merged": true,
+   "base": "master",
+   "mergeable_state": "unknown",
+   "merge_commit_sha": "afa34e9fe1d111bd5c89191675862d19c968f470"
+  },
+  "1033": {
+   "title": "build(deps): Bump prost from 0.14.4 to 0.14.6 in /src/otel in the otel group across 1 directory",
+   "state": "closed",
+   "merged": false,
+   "base": "master",
+   "mergeable_state": "unstable",
+   "merge_commit_sha": "9a0588e93fef3d1ef76698b20018f248ee22b793"
+  },
+  "1037": {
+   "title": "docs: update the end of support dates of Java 17, 21 and 25",
+   "state": "closed",
+   "merged": true,
+   "base": "master",
+   "mergeable_state": "unknown",
+   "merge_commit_sha": "f87172a9fd100ba06f41d943bd281b2b1c919e5e"
+  },
+  "1039": {
+   "title": "discovery: load each language module in its own process",
+   "state": "closed",
+   "merged": true,
+   "base": "master",
+   "mergeable_state": "unknown",
+   "merge_commit_sha": "895b8689923940a0e52c7a270939933d6eef7160"
+  },
+  "1047": {
+   "title": "Fix a startup leak with an empty environment, and zero the sendbuf state",
+   "state": "closed",
+   "merged": true,
+   "base": "master",
+   "mergeable_state": "unknown",
+   "merge_commit_sha": "ce096faa4858d47e27170dff166dc2ebcc89e76d"
+  },
+  "1052": {
+   "title": "router: start or adopt no process for an application being freed",
+   "state": "closed",
+   "merged": true,
+   "base": "master",
+   "mergeable_state": "unknown",
+   "merge_commit_sha": "6b65e2158cb61f6c9fe0288f906f3425b0b83ff4"
+  },
+  "1054": {
+   "title": "build(deps): Bump softprops/action-gh-release from 3.0.4 to 3.0.5",
+   "state": "closed",
+   "merged": true,
+   "base": "master",
+   "mergeable_state": "unknown",
+   "merge_commit_sha": "9b15ef750b2885e6b7b1e7564145e314f69fa1e4"
+  },
+  "1055": {
+   "title": "build(deps): Bump taiki-e/install-action from 2.90.0 to 2.90.12",
+   "state": "closed",
+   "merged": true,
+   "base": "master",
+   "mergeable_state": "unknown",
+   "merge_commit_sha": "575571d08f8550b5dfe12bfb72923a68784ec744"
+  },
+  "1064": {
+   "title": "docs: adopt FreeUnit principles for contributors and reviewers",
+   "state": "closed",
+   "merged": true,
+   "base": "master",
+   "mergeable_state": "unknown",
+   "merge_commit_sha": "e3755a5a0f3c2247cbc3929ac000cb8854e8e7b6"
+  },
+  "1065": {
+   "title": "docs: remove private host names from the PCRE2 JIT benchmark",
+   "state": "closed",
+   "merged": true,
+   "base": "master",
+   "mergeable_state": "unknown",
+   "merge_commit_sha": "944a356d54cf30c0f7b2cb7eac9ef832b1e60e3a"
+  },
+  "1072": {
+   "title": "cert: check the name of a CERT_GET request in main",
+   "state": "closed",
+   "merged": true,
+   "base": "master",
+   "mergeable_state": "unknown",
+   "merge_commit_sha": "fc081fb75819c1286b2bc88579277b6c5412d0bd"
+  },
+  "1073": {
+   "title": "cert: check the name of a CERT_GET request in main (1.37)",
+   "state": "closed",
+   "merged": false,
+   "base": "1.37",
+   "mergeable_state": "clean",
+   "merge_commit_sha": "1ea6ff5df1df0278fff3417fc70e5d766e54ea60"
+  },
+  "1076": {
+   "title": "libunit: close the socketpair when SO_PASSCRED setup fails (1.37)",
+   "state": "closed",
+   "merged": false,
+   "base": "1.37",
+   "mergeable_state": "clean",
+   "merge_commit_sha": "d1a782b82db53888b1eafa88e5346dcc9b107e24"
+  },
+  "1077": {
+   "title": "deps: move pin-project-lite to 0.2.19, the older versions are yanked",
+   "state": "closed",
+   "merged": true,
+   "base": "master",
+   "mergeable_state": "unknown",
+   "merge_commit_sha": "8697a33ae421100c04bbaafcb568583b04019f02"
+  },
+  "1078": {
+   "title": "deps: move pin-project-lite to 0.2.19, the older versions are yanked (1.37)",
+   "state": "closed",
+   "merged": false,
+   "base": "1.37",
+   "mergeable_state": "unstable",
+   "merge_commit_sha": "0790340bb928824c4ad96c3086ecc985ed6d0247"
+  },
+  "1080": {
+   "title": "deps: move serde to 1.0.230 and serde_json to 1.0.157 (1.37)",
+   "state": "closed",
+   "merged": false,
+   "base": "1.37",
+   "mergeable_state": "unstable",
+   "merge_commit_sha": "67d30c471fa1af8fe3ed23107826c7542d81f55f"
+  },
+  "1081": {
+   "title": "libunit: close the socketpair when SO_PASSCRED setup fails",
+   "state": "closed",
+   "merged": true,
+   "base": "master",
+   "mergeable_state": "unknown",
+   "merge_commit_sha": "d13ee448c43cd154e925822be2d89a08b00bdaed"
+  },
+  "1082": {
+   "title": "ci: remove the @claude workflow",
+   "state": "closed",
+   "merged": true,
+   "base": "master",
+   "mergeable_state": "unknown",
+   "merge_commit_sha": "d963bac4b5ac513b33eecad37e0f3398287e3618"
+  },
+  "1084": {
+   "title": "deps: move Wasmtime to 48.0.11 (1.37)",
+   "state": "closed",
+   "merged": true,
+   "base": "1.37",
+   "mergeable_state": "unknown",
+   "merge_commit_sha": "a4e5566485ce3d79b11603a83bd8f710ac90f2d0"
+  },
+  "1089": {
+   "title": "ci: download Wasmtime from GitHub when the mirror does not have it",
+   "state": "closed",
+   "merged": true,
+   "base": "master",
+   "mergeable_state": "unknown",
+   "merge_commit_sha": "63803682c72c4f8c7e6bb6c41bf5fbfbbccb69b5"
+  },
+  "1091": {
+   "title": "ci: remove the @claude workflow (1.37)",
+   "state": "closed",
+   "merged": true,
+   "base": "1.37",
+   "mergeable_state": "unknown",
+   "merge_commit_sha": "f08a8c52c6fc279f932623a29d756c82c5d107a1"
+  },
+  "1092": {
+   "title": "build(deps): backport Dependabot updates from master (1.37)",
+   "state": "closed",
+   "merged": true,
+   "base": "1.37",
+   "mergeable_state": "unknown",
+   "merge_commit_sha": "41e08c375ae8465d6f9482dd321a7e2f59d7c414"
+  },
+  "1094": {
+   "title": "build(deps): Bump the otel group across 2 directories with 2 updates",
+   "state": "closed",
+   "merged": true,
+   "base": "master",
+   "mergeable_state": "unknown",
+   "merge_commit_sha": "657cfee93af45a1dd4be5c1877443ee76c4d6c05"
+  },
+  "1095": {
+   "title": "conn: bound a sendfile() write by the write limit",
+   "state": "closed",
+   "merged": true,
+   "base": "master",
+   "mergeable_state": "unknown",
+   "merge_commit_sha": "e749e9bfa02fe486ed329350de3a06114d72291a"
+  },
+  "1096": {
+   "title": "ci: run the Alpine timing tests on Alpine 3.25",
+   "state": "closed",
+   "merged": true,
+   "base": "master",
+   "mergeable_state": "unknown",
+   "merge_commit_sha": "f6396121712cab4eaa4ad866ad1292d7035ab31e"
+  },
+  "1097": {
+   "title": "wasm-wasi-component: give request header values to http as bytes",
+   "state": "closed",
+   "merged": true,
+   "base": "master",
+   "mergeable_state": "unknown",
+   "merge_commit_sha": "a6d72cfb6990e58befb44a1a9852617308fc749d"
+  },
+  "1098": {
+   "title": "wasm-wasi-component: give request header values to http as bytes (1.37)",
+   "state": "closed",
+   "merged": true,
+   "base": "1.37",
+   "mergeable_state": "unknown",
+   "merge_commit_sha": "3f5e1e68aca3fb91a715a660aff1e838eae782d8"
+  },
+  "1099": {
+   "title": "script: refuse a store message in more than one buffer",
+   "state": "closed",
+   "merged": false,
+   "base": "master",
+   "mergeable_state": "clean",
+   "merge_commit_sha": "76dc679dabb5388d515fdbb2c0ae76eedb79a25d"
+  },
+  "1100": {
+   "title": "store: close GET request descriptors in the handler, refuse a second buffer for scripts",
+   "state": "closed",
+   "merged": true,
+   "base": "master",
+   "mergeable_state": "unknown",
+   "merge_commit_sha": "ecb16cbfd9d771dc847932c48e6528d9fcec1dc1"
+  },
+  "1101": {
+   "title": "ci: run the arm/v7 timing leg under qemu when the host has no AArch32",
+   "state": "closed",
+   "merged": true,
+   "base": "master",
+   "mergeable_state": "unknown",
+   "merge_commit_sha": "87aded98b51cf84332d04ce697e03ecbc1dbbe7e"
+  },
+  "1104": {
+   "title": "build(deps): Bump the minor-and-patch group across 4 directories with 12 updates",
+   "state": "closed",
+   "merged": true,
+   "base": "master",
+   "mergeable_state": "unknown",
+   "merge_commit_sha": "f390a091ae7cd65ba09647b96a057706a81be3fa"
+  },
+  "1106": {
+   "title": "unitctl: connect to abstract control sockets",
+   "state": "closed",
+   "merged": true,
+   "base": "master",
+   "mergeable_state": "unknown",
+   "merge_commit_sha": "eed203d36f029ab2254e1f3dd960f349be9e5955"
+  },
+  "1110": {
+   "title": "test: read the proxy header timeout memory once it is settled",
+   "state": "closed",
+   "merged": true,
+   "base": "master",
+   "mergeable_state": "unknown",
+   "merge_commit_sha": "2cce4dc3b12e4c129d0dd7e45981f710fe367b35"
+  },
+  "1111": {
+   "title": "router: keep a process that the idle timer stops until it exits",
+   "state": "closed",
+   "merged": true,
+   "base": "master",
+   "mergeable_state": "unknown",
+   "merge_commit_sha": "6c4bd867a17bbed689f7508cfa9d49399bd4c261"
+  },
+  "1114": {
+   "title": "docker: update the NTS PHP 8.6 base to 8.6.1",
+   "state": "closed",
+   "merged": true,
+   "base": "master",
+   "mergeable_state": "unknown",
+   "merge_commit_sha": "de90e363032a8c8b652312fc3f566061829058f2"
+  },
+  "1115": {
+   "title": "build(deps): Bump softprops/action-gh-release from 3.0.5 to 3.0.6",
+   "state": "closed",
+   "merged": true,
+   "base": "master",
+   "mergeable_state": "unknown",
+   "merge_commit_sha": "0ae73b761a21c3f2fb2d778ce8764e4cac8734ae"
+  },
+  "1119": {
+   "title": "deps: move Wasmtime to 48.0.12",
+   "state": "closed",
+   "merged": true,
+   "base": "master",
+   "mergeable_state": "unknown",
+   "merge_commit_sha": "8d2a1395b8c9b0e74140500aa3d1cbcc736664b6"
+  },
+  "1122": {
+   "title": "Fix leaks and use-after-free found by the bug hunt (router, controller, Python, libunit, isolation)",
+   "state": "closed",
+   "merged": true,
+   "base": "master",
+   "mergeable_state": "unknown",
+   "merge_commit_sha": "9a16e9b15ad9df7ae810771cee99277dc31eb1d2"
+  },
+  "1123": {
+   "title": "discovery: quiet SIGCHLD notice; cover discovery in the syscall gate",
+   "state": "closed",
+   "merged": true,
+   "base": "master",
+   "mergeable_state": "unknown",
+   "merge_commit_sha": "73622acb774f66b4b6e03df78c8e54ada458b365"
+  },
+  "1124": {
+   "title": "contrib: bump libunit-wasm to 0.6.0",
+   "state": "closed",
+   "merged": true,
+   "base": "master",
+   "mergeable_state": "unknown",
+   "merge_commit_sha": "8f92bbe785192086990963b5d01f5d57d7ec0017"
+  },
+  "1125": {
+   "title": "http: close an idle connection of a listener that lost \"tls\"",
+   "state": "closed",
+   "merged": true,
+   "base": "master",
+   "mergeable_state": "unknown",
+   "merge_commit_sha": "045bfb303818e1457fb237f51a89d506f21083f1"
+  },
+  "1126": {
+   "title": "test: build the wasm guest fixture for wasm32-wasip1",
+   "state": "closed",
+   "merged": true,
+   "base": "master",
+   "mergeable_state": "unknown",
+   "merge_commit_sha": "f023c084aa602efd7524cb346cb8935f924b6b7e"
+  },
+  "1127": {
+   "title": "[1.37] libunit-wasm 0.6.0 and wasm32-wasip1",
+   "state": "closed",
+   "merged": false,
+   "base": "1.37",
+   "mergeable_state": "unstable",
+   "merge_commit_sha": "9fccefce25aa7a1ad66ea10aedc016f8abe91997"
+  },
+  "1128": {
+   "title": "test: compare the abstract socket bind error with the libc's strerror()",
+   "state": "closed",
+   "merged": true,
+   "base": "master",
+   "mergeable_state": "unknown",
+   "merge_commit_sha": "fb6cb2fa3fba2d97d04d5597fa17dace20534e83"
+  },
+  "1129": {
+   "title": "docker: warn when several .json files replace each other; document initial config",
+   "state": "open",
+   "merged": false,
+   "base": "master",
+   "mergeable_state": "clean",
+   "merge_commit_sha": "b66e4a951284e235025c3b96a9008379269e3c63"
+  },
+  "1131": {
+   "title": "Isolation: unmount what was mounted behind a link in the rootfs",
+   "state": "open",
+   "merged": false,
+   "base": "master",
+   "mergeable_state": "clean",
+   "merge_commit_sha": "4ebdc7a4e21d6cafc023f50568bdfdc090fdb82f"
+  },
+  "1132": {
+   "title": "fix(proxy): release the request once when a chunk header fails",
+   "state": "open",
+   "merged": false,
+   "base": "master",
+   "mergeable_state": "clean",
+   "merge_commit_sha": "9cd45990aaa37070319a19f7fdf153e8a681cc66"
+  },
+  "1133": {
+   "title": "fix(sockaddr): keep the \"@\" of an abstract socket in the parsed string",
+   "state": "open",
+   "merged": false,
+   "base": "master",
+   "mergeable_state": "clean",
+   "merge_commit_sha": "d63043fcf67ff1349f4a07c958a6a6200da40656"
+  },
+  "1134": {
+   "title": "docs: correct the abstract socket version and the PHP minimums",
+   "state": "open",
+   "merged": false,
+   "base": "master",
+   "mergeable_state": "clean",
+   "merge_commit_sha": "a111d8a97b7efbe5918d824f01b3a9a93e4f9906"
+  },
+  "1135": {
+   "title": "Python: ignore the body of an ASGI WebSocket handshake",
+   "state": "open",
+   "merged": false,
+   "base": "master",
+   "mergeable_state": "clean",
+   "merge_commit_sha": "8e30359a920bc98918fecd90b0b558d196279519"
+  },
+  "1136": {
+   "title": "fix(router): keep the queue of a restarted application for its requests",
+   "state": "open",
+   "merged": false,
+   "base": "master",
+   "mergeable_state": "clean",
+   "merge_commit_sha": "c46214b1b0fef0fe494cb7cbb27f41879caeb25c"
+  },
+  "1137": {
+   "title": "fix(router): end a configuration apply with the task of the engine",
+   "state": "open",
+   "merged": false,
+   "base": "master",
+   "mergeable_state": "clean",
+   "merge_commit_sha": "eb6f004e172a38f1c92cf63250aeea4fe9a305dc"
+  }
+ }
+}
