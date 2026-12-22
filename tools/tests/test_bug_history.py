@@ -85,16 +85,50 @@ class BugHistoryTest(unittest.TestCase):
         self.assertNotIn("\na | ", sent[1])
         with open(self.path("l")) as f:
             self.assertEqual(f.read(), "id,fix,class,component,pattern\na,1,leak,http,p\nb,0,,,\n")
-        r = self.tool("totals", "-i", commits, "-l", self.path("l"))
-        self.assertEqual(r.stdout, "table,a,b,count\ncommits,,,2\nmatrix,http,leak,1\n"
-                                   "year,2026,freeunit,1\nmonth,2026-05,,1\n")
 
-    def test_totals_stops_without_a_label(self):
-        commits = self.write("c", '{"id": "a"}\n')
-        labels = self.write("l", "id,fix,class,component,pattern\n")
-        r = self.tool("totals", "-i", commits, "-l", labels)
+    def test_batch_join_and_totals_label_only_new_commits(self):
+        self.git("init", "-q", "-b", "master")
+        for n, tag in enumerate(("fork", "one", "two")):
+            self.write("a.c", f"int a{n};\n")
+            self.git("add", "a.c")
+            self.git("commit", "-q", "-m", f"fix {tag}\n\nReviewed-by: x")
+            self.git("tag", tag)
+
+        def select(release):
+            r = self.tool("select", "-s", self.root, "-o", self.path("c"), "--fork", "fork",
+                          "--release", release, "--master", "master")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            return [x["id"] for x in bh.read_jsonl(self.path("c"))]
+
+        def join(*more):
+            return self.tool("join", "-i", self.path("c"), "-o", self.path("data"),
+                             "--model", "m", *more, self.path("l"))
+
+        fork, one = select("one")
+        self.write("l", f"id,fix,class,component\n{one},1,leak,http\n")
+        r = join()
         self.assertEqual(r.returncode, 1)
-        self.assertIn("no label", r.stderr)
+        self.assertIn(f"no label for {fork}", r.stderr)
+        self.assertFalse(os.path.exists(self.path("data")))
+        self.write("l", f"id,fix,class,component\n{one},1,leak,http\n{fork},1,build,other\n")
+        self.assertEqual(join().returncode, 0)
+
+        two = select("two")[1]
+        r = self.tool("batch", "-s", self.root, "-i", self.path("c"), "-o", self.path("b"),
+                      "--skip", self.path("data"))
+        self.assertEqual(r.stdout, "1 commits in 1 files\n")
+        with open(self.path("b/b000.txt")) as f:
+            text = f.read()
+        self.assertTrue(text.startswith(f"##### {two}\nfix two\n--- diff\na.c\n"), text)
+        self.assertNotIn("Reviewed-by", text)
+        self.write("l", f"id,fix,class,component\n{two},1,leak,http\n")
+        self.write("second", f"id,fix,class,component\n{two},1,race,http\n")
+        r = join("--second", self.path("second"))
+        self.assertEqual(r.stdout, "1 labels added, 2 were there\n"
+                         f"read again, the second reader differs: {two}\n")
+        self.assertEqual(join().returncode, 1)    # a second label for a commit
+        r = self.tool("totals", "-l", self.path("data"))
+        self.assertIn("commits,,,3\nmatrix,http,leak,2\n", r.stdout)
 
 
 if __name__ == "__main__":
