@@ -84,11 +84,14 @@ def render(root):
     for ch in root.findall("change"):
         kind = ch.get("type")
         label = LABELS.get(kind, kind.capitalize())
-        text = " ".join("".join(ch.find("para").itertext()).split())
-        out.append(textwrap.fill(
-            f"*) {label}: {text}", width=WIDTH,
-            initial_indent="    ", subsequent_indent="       ",
-            break_on_hyphens=False, break_long_words=False))
+        # An entry can hold several <para>: the label goes on the first one.
+        for n, para in enumerate(ch.findall("para")):
+            text = " ".join("".join(para.itertext()).split())
+            out.append(textwrap.fill(
+                text if n else f"*) {label}: {text}", width=WIDTH,
+                initial_indent="       " if n else "    ",
+                subsequent_indent="       ",
+                break_on_hyphens=False, break_long_words=False))
     return "\n\n".join(out)
 
 
