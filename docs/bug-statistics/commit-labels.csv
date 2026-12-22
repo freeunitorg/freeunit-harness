@@ -9,7 +9,7 @@ d963bac4,ci,,,,ci: remove the @claude workflow
 9b15ef75,ci,,,,build(deps): Bump softprops/action-gh-release from 3.0.4 to 3.0.5
 575571d0,ci,,,,build(deps): Bump taiki-e/install-action from 2.90.0 to 2.90.12
 b4b1bc8a,bug,process,errorpath,,fix: exit on a pid file failure and accept an abstract control socket
-a6d72cfb,deps,,,follows a change of a dependency,wasm-wasi-component: give request header values to http as bytes
+a6d72cfb,deps,,,"prepares for http 1.6.0; with the locked http 1.5.0 nothing failed",wasm-wasi-component: give request header values to http as bytes
 fc081fb7,bug,process,trust,,cert: check the name of a CERT_GET request in main
 e749e9bf,bug,http,bounds,,conn: bound a sendfile() write by the write limit
 21eff908,bug,process,parsing,,script: refuse a store message in more than one buffer
@@ -36,7 +36,7 @@ f97b4827,internal,,,log level only,discovery: do not log the SIGCHLD of its chil
 b507de68,bug,router,leak,,Router: free the njs VM of a configuration that is dropped
 7db24aba,bug,port-ipc,errorpath,,Port: keep reading after a socket message cannot be suspended
 517b7f29,bug,http,leak,,HTTP: complete the response buffers when a chunk header fails
-2c3c9b6d,bug,http,errorpath,,HTTP: free the pool of an upstream connection that was not made
+2c3c9b6d,bug,http,leak,,HTTP: free the pool of an upstream connection that was not made
 4bf037f5,test,,,changes a test,Test: start the listen_threads failed apply test from one thread
 647f7bac,bug,conf-controller,lifetime,,Controller: stop the read timer once a request is read
 cfdb4287,bug,lang-module,lifetime,,Python: refuse ASGI calls on a finished request

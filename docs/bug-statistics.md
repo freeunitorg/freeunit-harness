@@ -43,7 +43,6 @@ snapshots first.
 
 - The unit is one commit on master that corrects a defect in the code that
   users run. A pull request with 18 such commits has 18 bugs.
-- The date is the committer date on master, in UTC.
 - Merge commits are not read.
 - These do not count: a change of a test, CI, documentation, a dependency or a
   log level; a change with no effect on behaviour; and a correction of a fix
@@ -56,6 +55,33 @@ A backport is not a second bug. The tool only checks if the commit is on the
 release branch, through the `(cherry picked from commit ...)` line that
 `git cherry-pick -x` writes. A backport without that line is not seen. Name it in
 the `other_way` column of the pull request.
+
+## Where the periods start and end
+
+Only commits on `master` count. All dates are committer dates in UTC, that is,
+when the commit reached master. The author date can be much older.
+
+| Boundary | Commit | Date |
+|---|---|---|
+| last commit before the fork | `76b39e92` | 2025-10-08 |
+| first commit after the fork, start of the FreeUnit era | `d9ca7385` | 2026-04-03 |
+| last commit of November 2026 | `f87172a9` | 2026-11-28 |
+| first commit of December 2026 | `e3755a5a` | 2026-12-13 |
+| first bug fix of December 2026 | `b4b1bc8a` | 2026-12-17 |
+| last commit in the snapshot | `0ae73b76` | 2026-12-20 |
+
+No commit reached master between the first two, so the months before April 2026
+are empty because of the pause, not because of missing labels. Check it:
+
+```bash
+TZ=UTC git log --no-merges --reverse --since=2025-10-08 --until=2026-04-04 \
+    --date=iso-local --format='%h %cd %s' origin/master
+```
+
+December is not the same as "since 1.37.3". That release was cut from the branch
+`1.37`, and 25 commits of November on master came after the branch point. None of
+them is a bug fix that 1.37.3 lacks: the fixes among them are either in 1.37.3 too,
+or correct a feature or a test that 1.37 does not have, or update a dependency.
 
 ## Classes
 
@@ -116,8 +142,18 @@ counts once, under the component that had the defect. In `pr-labels.csv`,
 - `history.csv` has only totals: 600 defects in 1,759 commits, from 2017 to
   November 2026. The label of each commit is not in this repository, so that part
   can not be repeated from here.
-- The December labels were made by one model (Claude) from commit messages and
-  pull requests. No second reader has checked them. The earlier labels came from
-  model classifiers, so compare December with earlier months with care.
+- 1,759 is not every commit: master has 4,002 commits without merges up to the end
+  of November 2026. How the 1,759 were chosen is not recorded.
+- The earlier table had 2 fixes in "2025, FreeUnit". No FreeUnit commit reached
+  master in 2025. The best match is `58ffa236` and `b78e5a48`, written on
+  2025-12-06 and committed on 2026-04-04, so the 2 fixes are now in April 2026.
+  They are the same patch: the first days of the fork were merged twice. April can
+  therefore count some fixes twice.
+- The December labels were made by Claude from commit messages and pull requests.
+  A second model, Gemini Decision 2, then labelled the 61 commits with the
+  definitions on this page. It found the same 30 bugs and one more (`b9a6ea0c`, a
+  correction inside the same pull request). It gave the same class for 26 of the 30
+  and the same component for 27. One label was corrected after that: `2c3c9b6d` is
+  a leak. This shows that two readers agree on the text, not that each bug is real.
 - The number of fixes shows how much was found and fixed. It does not show how
   many bugs the code has: a month with a bug hunt has more.
