@@ -1,0 +1,49 @@
+id,fix,class,component,pattern
+3c6edead25,0,,,
+23d350cd0b,1,trust,process,control listen fd inherited by untrusted children
+7545594f1c,1,race,libunit,"detached START edge not retried, read loop waits"
+18fcc07c77,0,,,
+771e9d3cc3,1,other,other,printf format specifiers mismatch argument types
+08b65721e2,1,leak,router,pool retain before fallible RPC allocation leaks
+c8d401863c,0,,,
+55bac9153b,1,build,build-ci,entrypoint skipped for unitd-debug command
+0d2d40e231,0,,,
+25eefb1be9,0,,,
+fac68d2dd5,0,,,
+ee919fc8a4,0,,,
+c216f26d30,1,race,router,config-applied reply sent before listen socket closed
+f8a0453578,1,trust,lang-module,trailing slash bypasses servlet mapping and serves file
+86d4a0e473,1,race,tls,TLS want-read/write leaves readiness flag set
+f72f93d081,0,,,
+928f9fe85a,1,test,test,test poll loop leaks client socket on retry
+e1684dabfe,1,config,other,seccomp profile rule redundant after default replaced
+4c0d0123ab,0,,,
+40ad333a9c,1,parsing,router,query args with empty key accepted
+d8628a43d0,1,logic,other,uninitialized value on unsupported platform
+2b5941df74,1,logic,lang-module,type check missing before reading function fields
+d82f125368,1,test,test,test helper hangs when build fails
+078984a978,0,,,
+73bceec867,1,build,build-ci,docker images missing openssl and wget tools
+78fbf9ee60,1,test,test,module version regex misparses test log output
+a0c083af20,0,,,
+a6207838e8,0,,,
+14c69bbce9,1,race,process,spurious EAGAIN from signalfd reported as error
+6a9dd11f95,1,test,test,single-sample zombie check flakes under load
+d3d945c3d4,0,,,
+6b204e234c,1,test,test,test queries config before listener is bound
+baf63dfe74,1,build,build-ci,wrong macOS minimum version flag in test build
+14ae9aa21e,0,,,
+7cd746dabc,0,,,
+6e7f98d6ae,1,bounds,http,integer overflow check after wrapping multiplication
+1604e5d72f,0,,,
+04143c8c7e,1,lifetime,http,idle queue link left dangling after connection freed
+1554ef3514,0,,,
+01a29cc329,0,,,
+d3a6d7805f,0,,,
+bc311d5a55,1,leak,http,chunked body slices held in pool until request end
+fa42e9c7f9,0,,,
+e41425bb1f,1,lifetime,router,config released before connection finished using it
+f2213dbd1b,1,errorpath,libunit,pthread mutex init return value unchecked
+6a6c5db192,0,,,
+1583d659ab,0,,,
+0a27f137de,0,,,

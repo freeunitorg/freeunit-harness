@@ -58,8 +58,9 @@ the `other_way` column of the pull request.
 
 ## Where the periods start and end
 
-Only commits on `master` count. All dates are committer dates in UTC, that is,
-when the commit reached master. The author date can be much older.
+Only commits on `master` count. All dates since December 2026 are
+committer dates in UTC, that is, when the commit reached master. The earlier
+history uses author dates, see "The earlier history".
 
 | Boundary | Commit | Date |
 |---|---|---|
@@ -89,19 +90,19 @@ Each fix has one class: the cause of the defect, not its effect.
 
 | Class | Meaning |
 |---|---|
-| `logic` | the code does the wrong thing |
-| `errorpath` | a failure is handled wrongly |
-| `leak` | memory or a descriptor is not released |
-| `race` | the result depends on the order of events |
-| `parsing` | input is read wrongly |
-| `lifetime` | memory is used after it was freed, or freed twice |
-| `bounds` | a size or a limit is exceeded |
-| `config` | a setting is checked or applied wrongly |
-| `trust` | untrusted data or rights are not checked enough |
+| `logic` | wrong result or protocol behaviour |
+| `errorpath` | missing or wrong cleanup or check on an error or allocation-failure path, unchecked return value |
+| `leak` | memory, descriptor or reference leak |
+| `race` | concurrency, ordering, timer, process-death or lifecycle bug |
+| `parsing` | malformed or unexpected input handled wrongly (HTTP, configuration JSON, headers) |
+| `lifetime` | use after free, double free, dangling pointer, wrong ownership |
+| `bounds` | buffer or integer overflow, out of range, off by one |
+| `config` | configuration or API validation, or reconfiguration bug |
+| `trust` | privilege, ownership, isolation or injection problem |
 
-These definitions were written on 22 December 2026 from the class names. The
-text that the classifier of the earlier history used was not found, so the
-earlier totals may follow slightly different rules.
+These are the definitions that the classifier of the earlier history used. They
+were recovered after the December labels were made, so the December readers used
+a shorter text with the same class names.
 
 When two classes fit, take the more specific one, and take `logic` only when no
 other class fits. A leak on a failure path is a `leak`.
@@ -125,7 +126,58 @@ counts once, under the component that had the defect. In `pr-labels.csv`,
 | `commit-labels.csv` | one line for each commit since the start date: kind, component, class, reason |
 | `pr-labels.csv` | one line for each pull request: short title, kind, component, class, how the bug was found |
 | `history.csv` | totals of the period before the start date |
+| `reference-48.csv` | 48 commits labelled from their diffs by Claude Opus, to test a classifier |
+| `reference-48-second.csv` | the same commits, labelled from their diffs by a group of Claude Haiku agents |
 | `snapshot-2026-12-22.json` | what `fetch` saw on 22 December 2026 |
+
+## The earlier history
+
+The 600 defects from 2017 to November 2026 were counted on 19 December 2026 with
+another method. `tools/bug-history.py` repeats it:
+
+1. **Select.** Of the 3,977 commits without merges up to 1.37.3 that are on
+   master, 1,759 have a word such as "fix", "leak" or "crash" in the message:
+   1,161 of NGINX Unit and 598 of FreeUnit. This step gives the same commits
+   each time. A fix without such a word is not counted.
+2. **Classify.** One model, `openai/gpt-5-mini`, read the subject, the first 260
+   characters of the body and up to 6 file names. It did not read the diff. The
+   run cost $0.27.
+3. **Count.** A fix with one of the nine classes above is a defect. Fixes of the
+   build, the tests and the documentation are not.
+
+```bash
+tools/bug-history.py select -s src -o /tmp/commits.jsonl      # free, no network
+tools/bug-history.py classify -i /tmp/commits.jsonl -o /tmp/labels.csv --limit 60
+tools/bug-history.py score -l /tmp/labels.csv -r docs/bug-statistics/reference-48.csv
+tools/bug-history.py totals -i /tmp/commits.jsonl -l /tmp/labels.csv
+```
+
+`classify` sends public commit messages to OpenRouter and costs money. Without
+`--limit` it does the rest, and it skips the commits that have a label. `score`
+is useful after the full run, because the 48 commits are spread over the whole set.
+
+The files with the labels were on a temporary machine and were lost. The keywords,
+the question and the 48 reference labels were recovered from the log of that
+session. A new run gives new labels, and its totals will not be exactly 600.
+
+How good the labels were, on 48 commits (24 of each era) that Claude Opus labelled
+from the diffs, 15 of them defects:
+
+| Reader | Defects found | Correct | Same class |
+|---|---|---|---|
+| `gpt-5-mini`, messages only | 14 of 15 | 14 of 18 | 9 of 14 |
+| Claude Haiku agents, with the diffs | 14 of 15 | 14 of 16 | 11 of 14 |
+
+So take the totals as plus or minus 15 %, and the split by class as a rough guide.
+
+Two more differences from the December rules:
+
+- The dates are author dates. For 104 of the 1,161 and 41 of the 598 commits the
+  month differs from the month in which the commit reached master.
+- The set has 7 changes twice, because the first days of the fork were merged
+  twice. One pair is `58ffa236` and `b78e5a48`, written on 2025-12-06 and committed
+  on 2026-04-04. They were the "2025, FreeUnit" row of the earlier table, and are
+  now in April 2026.
 
 ## For the next release
 
@@ -139,16 +191,8 @@ counts once, under the component that had the defect. In `pr-labels.csv`,
 
 ## Limits
 
-- `history.csv` has only totals: 600 defects in 1,759 commits, from 2017 to
-  November 2026. The label of each commit is not in this repository, so that part
-  can not be repeated from here.
-- 1,759 is not every commit: master has 4,002 commits without merges up to the end
-  of November 2026. How the 1,759 were chosen is not recorded.
-- The earlier table had 2 fixes in "2025, FreeUnit". No FreeUnit commit reached
-  master in 2025. The best match is `58ffa236` and `b78e5a48`, written on
-  2025-12-06 and committed on 2026-04-04, so the 2 fixes are now in April 2026.
-  They are the same patch: the first days of the fork were merged twice. April can
-  therefore count some fixes twice.
+- `history.csv` has only totals. The label of each commit is lost, so that part
+  can be made again but not checked line by line. See "The earlier history".
 - The December labels were made by Claude from commit messages and pull requests.
   A second model, Gemini Decision 2, then labelled the 61 commits with the
   definitions on this page. It found the same 30 bugs and one more (`b9a6ea0c`, a
