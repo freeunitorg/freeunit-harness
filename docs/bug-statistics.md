@@ -25,7 +25,7 @@ tools/bug-stats.py build -c $D/config.json -i $D/snapshot-2026-12-22.json -o /tm
 ```
 
 It prints 649 defects, 30 of them since 1 December 2026, 30 on the release
-candidate and 43 in open pull requests.
+candidate and 44 in open pull requests.
 
 To take a new snapshot you also need `gh` with a login and a full clone of the
 server. `fetch` adds objects to that clone and changes no branch:
