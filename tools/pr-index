@@ -9,17 +9,28 @@
                             next merge)
   pr-index show <key>       print one item, e.g. "freeunitorg/freeunit#1019"
   pr-index todo             print the keys that need a classification
+  pr-index import <file>    read the classifications kept outside this machine: JSON lines
+                            {"id", "version", "data"}, as an artifact database lists them
+                            (the collections "cls" and "index", in one file)
+  pr-index export           write what the outside copy lacks to run/index/out/, one JSON file
+                            per document, and the list of writes to run/index/out/writes.json
 
 The facts (state, head, files, milestone, labels, file overlap between pull requests) come
 from GitHub and are recomputed on every fetch. The classification (area, kind, target,
 status, dependencies, plan, summary, risk) is written by a model or a person into
 run/index/cls/<name>.json as a list of objects with a "key" and a "basis"; it is kept until
-the item changes (a new head for a pull request, a new updated_at for an issue).
+the item changes (a new head for a pull request, a new updated_at for an issue). For one key
+the entry with the latest "at" wins; an entry with no "at" gets the time of its file.
+
+run/ is lost with a cloud container, and the classification cannot be fetched again. So in a
+cloud session: import first, classify, merge, then export and send the writes. A write of a
+document that exists carries the version that import saw ("ifVersion"), so the store refuses
+it when another session wrote in between: import again and export again.
 
 Repositories from PR_INDEX_REPOS (comma separated), else the defaults below. The root is
 PR_INDEX_ROOT, else run/index next to this tool. Exit 0 on success, 1 on a GitHub error,
 2 on a usage error."""
-import datetime, glob, json, os, subprocess, sys
+import datetime, glob, json, os, shutil, subprocess, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.environ.get("PR_INDEX_ROOT") or os.path.join(HERE, "..", "run", "index"))
@@ -31,6 +42,9 @@ COMMON = {"CHANGES", "docs/changes.xml", "auto/sources", "auto/make", "configure
 FIELDS = ("area", "kind", "target", "status", "depends_on", "blocked_by", "plan", "summary",
           "risk", "confidence", "note")
 STALE_DAYS = 30
+# The facts that a page needs to show the list; one document holds them for all items.
+FACTS = ("key", "type", "title", "url", "author", "milestone", "labels", "draft", "updated_at")
+FACTS_ID = "facts"
 
 
 def now():
@@ -153,11 +167,79 @@ def compact(r):
 def classifications():
     out = {}
     for path in sorted(glob.glob(os.path.join(ROOT, "cls", "*.json"))):
+        mtime = datetime.datetime.fromtimestamp(os.path.getmtime(path), datetime.timezone.utc)
         with open(path) as f:
             for c in json.load(f):
                 if "key" in c and "basis" in c:
-                    out[c["key"]] = c          # a later file wins
+                    c = dict(c, at=c.get("at") or mtime.strftime("%Y-%m-%dT%H:%M:%SZ"))
+                    old = out.get(c["key"])
+                    if old is None or c["at"] >= old["at"]:     # a later file wins a tie
+                        out[c["key"]] = c
     return out
+
+
+def doc_id(key):
+    """A document id with no slash and no hash: freeunitorg/freeunit#1019 -> ...__1019."""
+    return key.replace("/", "__").replace("#", "__")
+
+
+def import_cls(path):
+    """The outside copy becomes cls/imported.json; its versions go to imported.json."""
+    entries, versions = [], {}
+    try:
+        with open(path) as f:
+            for n, line in enumerate(f, 1):
+                if not line.strip():
+                    continue
+                doc = json.loads(line)
+                data = doc["data"]
+                if doc["id"] == FACTS_ID:
+                    versions["index/" + FACTS_ID] = {"version": doc["version"]}
+                    continue
+                if doc["id"] != doc_id(data["key"]) or not data["basis"] or not data["at"]:
+                    raise ValueError("the id, basis or at is wrong")
+                entries.append(data)
+                versions["cls/" + doc["id"]] = {"version": doc["version"], "data": data}
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        where = f" line {n}" if not isinstance(e, OSError) else ""
+        sys.exit(f"pr-index: {path}{where}: {e!r}; nothing imported")
+    os.makedirs(os.path.join(ROOT, "cls"), exist_ok=True)
+    save("cls/imported.json", entries)
+    save("imported.json", versions)
+    print(f"pr-index: {len(entries)} classifications imported")
+
+
+def export():
+    raw = load("raw.json", None)
+    if raw is None:
+        sys.exit("pr-index: no run/index/raw.json; run 'pr-index fetch' first")
+    seen = load("imported.json", {})
+    out = os.path.join(ROOT, "out")
+    shutil.rmtree(out, ignore_errors=True)
+    os.makedirs(os.path.join(out, "cls"))
+    os.makedirs(os.path.join(out, "index"))
+    writes = []
+
+    def put(path, data):
+        save(f"out/{path}.json", data)
+        w = {"op": "set", "path": path, "file_path": os.path.join(out, path + ".json")}
+        if path in seen:
+            w["ifVersion"] = seen[path]["version"]
+        writes.append(w)
+
+    for key, c in sorted(classifications().items()):
+        path = "cls/" + doc_id(key)
+        data = {f: c[f] for f in ("key", "basis", "at") + FIELDS if c.get(f) not in (None, "", [])}
+        if seen.get(path, {}).get("data") != data:
+            put(path, data)
+    n = len(writes)
+    put("index/" + FACTS_ID, {"synced_at": raw["synced_at"], "items": [
+        dict({f: r.get(f) for f in FACTS}, basis=basis(r))
+        for _, r in sorted(raw["items"].items())]})
+    size = os.path.getsize(os.path.join(out, "index", FACTS_ID + ".json"))
+    save("out/writes.json", writes)
+    print(f"pr-index: {n} classifications and the facts ({size // 1024} KB) to write "
+          f"({os.path.join(out, 'writes.json')})")
 
 
 def merge():
@@ -261,6 +343,10 @@ def main(argv):
     elif cmd == "sync":
         fetch()
         merge()
+    elif cmd == "import" and len(argv) == 2:
+        import_cls(argv[1])
+    elif cmd == "export" and len(argv) == 1:
+        export()
     elif cmd == "todo":
         for it in load("todo.json", {"items": []})["items"]:
             print(it["key"])
