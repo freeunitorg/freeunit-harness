@@ -1,7 +1,7 @@
 ---
 name: freeunit-quorum
 description: >-
-  Ask several open models for one blind vote each on a public FreeUnit change, through OpenCode, and check their findings against the code. Use when you want outside opinions on a pull request, or on a choice between two of them.
+  Ask several open models for one blind vote each on a public FreeUnit change, through OpenCode or OpenRouter, and check their findings against the code. Use when you want outside opinions on a pull request, or on a choice between two of them.
 ---
 
 # Skill: quorum of open models
@@ -19,8 +19,14 @@ training. That holds for the question, too: a hint from a private note leaks it.
 
 ## Steps
 
-OpenCode 2 is needed (checked with 2.6.7; npm package `@opencode/cli`). Set
-`OPENCODE` when it is not on `PATH`. `tools/model-quorum --help` has every option.
+There are two ways to a model, and one run can mix them:
+
+| Model name | How | The model sees | Needs |
+|---|---|---|---|
+| `opencode/<id>-free` | the OpenCode client | the whole source, which it reads itself | OpenCode 2 (checked with 2.6.7; npm package `@opencode/cli`), on `PATH` or named in `OPENCODE` |
+| `openrouter/<vendor>/<id>:free` | one API request | the diffs with the whole changed functions, nothing else | an OpenRouter key in `OPENROUTER_API_KEY` |
+
+`tools/model-quorum --help` has every option.
 
 **1. Prepare.** The question goes in neutral words: no opinion of yours, no known
 bug, no symptom. The tool puts the diffs and commit messages into the prompt
@@ -42,11 +48,19 @@ steers the votes. Weigh it yourself in the summary.
 
 **3. Vote.** Take about five models of different families. `opencode models`
 prints the current list; free ones start with `opencode/` and end with `-free`
-(`opencode/big-pickle` is free, too). The list changes, so do not copy it from a
+(`opencode/big-pickle` is free, too). For OpenRouter take ids that end with
+`:free` from <https://openrouter.ai/models>. The list changes, so do not copy it from a
 document.
 
 ```bash
 tools/model-quorum run rootfs -m opencode/big-pickle -m opencode/iceman-free -m opencode/deepseek-v4.1-flash-free
+```
+
+From a cloud container use OpenRouter:
+
+```bash
+tools/model-quorum run rootfs --jobs 2 --timeout 1200 \
+  -m openrouter/nvidia/nemotron-3-ultra-550b-a55b:free -m openrouter/z-ai/glm-5.3:free
 ```
 
 Each model gets its own process, session and empty home, and sees no other
@@ -54,17 +68,20 @@ answer. A run takes minutes to most of an hour. Use `--jobs` only when the
 machine has the memory. Run the same command again later for the models that
 were refused; those that answered are skipped.
 
-**4. Check every finding against the code.** This is your part, and most of the
-work. Read the code at the commit, better write a test that fails, then record
+**4. Check every finding and every main reason against the code.** This is your
+part, and most of the work. It comes before the count: the report shows no
+numbers until all is checked. In a run in December 2026 three models voted the
+same way, and the main reason of two of them was false in the kernel. Read the code at the commit, better write a test that fails, then record
 what decided it:
 
 ```bash
 tools/model-quorum check rootfs iceman-free-1 no --how "base/src/nxt_isolation.c:1380 does the same"
 tools/model-quorum check rootfs big-pickle-2 yes --how "test_x fails at the head, passes with the fix" --same-as iceman-free-2
+tools/model-quorum check rootfs big-pickle-why unclear --how "a matter of release policy, not of code"
 ```
 
 **5. Report.** `tools/model-quorum report rootfs` writes `report.md`. It exits 1
-while a finding is unchecked or fewer than three models voted (`--min-votes`).
+while something is unchecked or fewer than three models voted (`--min-votes`).
 Give the maintainer the votes, and apart from them the confirmed findings with
 the evidence. Say how many models did not vote and why.
 
@@ -75,7 +92,7 @@ below: `tools/model-quorum add rootfs dsh.json`.
 
 | Result | When | Counts as |
 |---|---|---|
-| vote | one clear choice, and a quoted changed line from each diff that no other diff has | one opinion |
+| vote | one clear choice, and from each diff a quoted new line that neither the base nor another diff has | one opinion |
 | void | no verdict, two verdicts, a choice that does not exist, or no such quote | nothing |
 | unavailable | refused by the provider, cut by the timeout, or failed | nothing; ask again later |
 
@@ -103,6 +120,7 @@ wrong ones, so the prompt does not ask for it.
    needs it too.
 4. A true mechanism that harms nobody in the end.
 5. A failed memory allocation as the first finding.
+6. No defect at all: a description of what the change does, marked "important".
 
 "quote found" in the report means only that the code exists. "quote not in the
 file" is a strong sign that the finding is invented, but read it anyway.
@@ -113,7 +131,13 @@ always 62 to 75 minutes from the call. Do not try a model with one word first,
 the refusal comes at once and costs nothing.
 In a cloud container all six free models refused the very first call (December
 2026). The limit probably counts the shared outgoing address (not verified), so
-run the votes on a machine with an address of its own.
+run the OpenCode votes on a machine with an address of its own.
+
+**OpenRouter limits.** 20 requests a minute and 1000 a day for all `:free` models
+of an account together (50 a day before 10 credits were bought). A second key
+does not help. A provider can refuse on its own; the tool tries three more times
+and then records the model as unavailable. Some models think for ten minutes, so
+allow 20.
 
 **A refusal of the whole free tier outside the client is a gate, not an outage.**
 Since 2026-10-03 the free models answer only from within OpenCode. The older

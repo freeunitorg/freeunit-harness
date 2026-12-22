@@ -3,7 +3,8 @@ writes a session store with the tables of OpenCode 2.6.7 and answers by model na
 
 Run: python3 -m unittest discover -s tools/tests -v
 """
-import importlib.machinery, importlib.util, json, os, shutil, sqlite3, subprocess, sys, tempfile, unittest
+import contextlib, importlib.machinery, importlib.util, io, json, os, shutil, sqlite3, subprocess, sys, tempfile, unittest, urllib.error
+from unittest import mock
 
 sys.dont_write_bytecode = True
 TOOLS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -144,6 +145,8 @@ class QuorumTest(unittest.TestCase):
                            ([("X", x), ("Y", "new_line")], "void"), ([], "void")):
             self.assertEqual(mq.judge(p, tree, seen, [], "X", None)[0], want, seen)
         self.assertEqual(mq.judge(p, tree, [("X", x)], [{"quote": y}], "X", None)[0], "vote")
+        with open(os.path.join(tree, "base", "src", "a.c"), "a") as f: f.write(x + "\n")     # a line the base has can be guessed
+        self.assertEqual(mq.judge(p, tree, [("X", x), ("Y", y)], [], "X", None), ("void", "no new line quoted from X"))
 
     def test_locate_finds_invented_code(self):
         tree = os.path.join(self.prepared(), "tree")
@@ -162,8 +165,8 @@ class QuorumTest(unittest.TestCase):
         models = [f"opencode/{m}-free" for m in ("good", "nota", "blind", "limit")]
         out = self.cli("run", "t", *(x for m in models for x in ("-m", m)), "--min-votes", "2", code=1)
         self.assertIn("**2 of 4 models voted.**", out)
-        self.assertIn("Votes: X 1, Y 1.", out)
-        self.assertIn("not checked: good-free-1", out)
+        self.assertNotIn("Votes: ", out)
+        self.assertIn("Not checked: good-free-1, good-free-why, nota-free-why.", out)
         self.assertEqual([self.vote(m + "-free")["quorum"]["status"] for m in ("good", "nota", "blind", "limit")], ["vote", "vote", "void", "unavailable"])
         self.assertEqual([self.vote(m + "-free")["verdict"] for m in ("good", "nota", "blind")], ["findings", "clean", "none"])
         self.assertIsNone(self.vote("blind-free")["choice"])
@@ -183,7 +186,12 @@ class QuorumTest(unittest.TestCase):
         self.assertEqual(again, [models[3], models[2]])
         self.assertTrue(os.path.isdir(os.path.join(self.tmp, "q", "t", "attempts", "limit-free-2")))
         self.cli("check", "t", "good-free-1", "no", "--how", "base/src/a.c:3 does the same")
+        self.cli("check", "t", "good-free-why", "no", "--how", "a test shows the opposite")
+        self.cli("check", "t", "blind-free-why", "no", "--how", "not a voter", code=1)
+        self.cli("report", "t", "--min-votes", "2", code=1)
+        self.cli("check", "t", "nota-free-why", "yes", "--how", "the diff is small")
         out = self.cli("report", "t", "--min-votes", "2")
+        self.assertIn("Votes: X 1 (main reason confirmed: 0), Y 1 (main reason confirmed: 1).", out)
         self.assertIn("## Findings: refuted", out)
         self.assertIn("votes X | 0 of 1", out)
         self.assertIn("No quorum: 2 of 4", self.cli("report", "t", code=1))
@@ -194,6 +202,7 @@ class QuorumTest(unittest.TestCase):
         self.assertIn("Overlaps good-b-free-1", self.cli("report", "t", code=1))
         self.cli("check", "t", "good-a-free-1", "yes", "--how", "a test fails")
         self.cli("check", "t", "good-b-free-1", "yes", "--how", "same", "--same-as", "good-a-free-1")
+        for m in "ab": self.cli("check", "t", f"good-{m}-free-why", "unclear", "--how", "a matter of taste")
         self.assertIn("2 model(s)", self.cli("report", "t", "--min-votes", "2"))
         for args in (["good-a-free-1", "yes", "--how", "x", "--same-as", "good-b-free-1"], ["good-a-free-1", "yes", "--how", "x", "--same-as", "good-a-free-1"],
                      ["nobody-1", "yes", "--how", "x"]):
@@ -203,8 +212,31 @@ class QuorumTest(unittest.TestCase):
         self.prepared()
         out = self.cli("run", "t", "-m", "opencode/hang-free", "--timeout", "1", code=1)
         self.assertIn("unavailable (no session after 1 s)", out)
-        self.assertIn("not a free OpenCode model", self.cli("run", "t", "-m", "openrouter/x", code=1))
-        self.assertIn("not a free OpenCode model", self.cli("run", "t", "-m", "opencode/gpt-6", code=1))
+        self.assertIn("not a free model", self.cli("run", "t", "-m", "openrouter/x", code=1))
+        self.assertIn("not a free model", self.cli("run", "t", "-m", "opencode/gpt-6", code=1))
+
+    def test_openrouter_answers_without_opencode(self):
+        self.prepared()
+        good = "SEEN: X | new_line_of_x(task);\nSEEN: Y | new_line_of_y(task);\nNONE: clean\nVERDICT: Y\nWHY: small"
+        chunk = lambda **c: b"data: " + json.dumps({"choices": [c]}).encode() + b"\n"
+        served, asked = [], []
+
+        def fake(req, timeout):
+            asked.append(json.loads(req.data))
+            r = served.pop(0)
+            if isinstance(r, int): raise urllib.error.HTTPError(mq.ROUTER, r, "x", {}, io.BytesIO(b'{"error": "busy"}'))
+            return io.BytesIO(b": wait\n" + b"".join(r) + b"data: [DONE]\n")
+        stop = chunk(delta={}, finish_reason="stop")
+        with mock.patch.object(mq.urllib.request, "urlopen", fake), mock.patch.object(mq, "WAITS", (0, 0)), contextlib.redirect_stdout(io.StringIO()):
+            for name, replies, want in (("ok", [429, [chunk(delta={"content": good}), stop]], "vote"), ("long", [[chunk(delta={"content": good}, finish_reason="length")]], "unavailable"),
+                                        ("empty", [[stop]], "void"), ("busy", [429, 503, 429], "unavailable"), ("gone", [404], "unavailable")):
+                served[:] = replies
+                self.assertEqual(mq.main(["run", "t", "-m", f"openrouter/v/{name}:free"]), 1)
+                self.assertEqual((self.vote(f"v-{name}-free")["quorum"]["status"], served), (want, []), name)
+        self.assertEqual(asked[0]["model"], "v/ok:free")
+        text = asked[0]["messages"][1]["content"]
+        self.assertIn("int f(void)", text)
+        self.assertNotIn("The current directory holds", text)
 
     def test_add_takes_a_review_made_elsewhere(self):
         self.prepared()
