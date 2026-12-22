@@ -1,0 +1,536 @@
+#!/usr/bin/env python3
+"""test-part - run a part of the pytest suite to check a hypothesis.
+
+THIS IS NOT A RELEASE CHECK. A partial run says nothing about the tests it did
+not run, and every result line says so. Before a merge, CI and the full suite
+decide.
+
+USAGE
+  tools/test-part [-s DIR] [SELECTION] [--repeat N] [--against REF|DIR]
+  tools/test-part [-s DIR] --ref REF [SELECTION] [--repeat N] [--against REF|DIR]
+
+SELECTION (the parts add up; -k then narrows them)
+  NAME...         test_static, test/test_static.py, "test_proxy*", or a node id
+                  test_static.py::test_static_index
+  --module M      every test file that needs language module M (repeatable)
+  --changed REF   test files for what changed since the merge base with REF,
+                  from the table CHANGED below. A changed file that is not in
+                  the table (nxt_router.c, nxt_unit.c, conftest.py, ...)
+                  selects every test file.
+  -k EXPR         passed to pytest
+
+WHAT IS TESTED
+  -s DIR          a FreeUnit checkout (default $UNIT_SRC, else the harness src)
+  without --ref   the build in DIR/build, as it stands. Nothing is compiled.
+  --ref REF       build that commit of DIR first. DIR itself is not touched.
+  --against X     run the same tests on a second build too: a checkout that is
+                  already built, or a commit to build. The tests always come
+                  from the first one, so a new regression test can show that it
+                  fails on master and passes on the branch.
+  --repeat N      N runs of each build, in turn (A B A B). Default 1.
+  --configure S   core ./configure options (default "--openssl --zlib"). --otel
+                  is added when a selected file is test_otel*.
+  --pytest S      more pytest arguments, for example --pytest=--restart, which
+                  test_graceful_reload.py needs
+  --jobs N        make -j (default: the number of cores)
+  --list          print the selected files and modules, run nothing
+
+BUILDS AND CACHES
+  Every build happens in one real directory, run/test-part/src, one at a time.
+  git checkout there touches only the files that differ, so cargo keeps its
+  target directory. The path must not change: auto/make puts it into the Rust
+  flags, and a new path, a symlink included, rebuilds every crate. ccache is
+  used when it is on PATH; its size limit is yours to set (CCACHE_MAXSIZE).
+  The finished build/ goes to run/test-part/builds/<commit>-<options>, and the
+  newest 4 are kept. Only the modules that the selected tests need are built,
+  from this list: python php perl ruby. The tests of any other module, and of
+  one that this host has no headers for, are skipped, and the result line names
+  the module.
+
+RESULT
+  stdout ends with one line per run of the tool:
+    PARTIAL 2 of 148 test files | A 0ae73b7: 5/5 runs green, 31 tests, 0 skipped
+      | B 1c2d3e4: 0/5 runs green, fails test_x::test_y 5/5 | not a release check
+  Logs, JUnit files and summary.json are in run/test-part/logs/<time>-<pid>.
+  exit 0  every run of A was green and at least one test ran
+       1  a test failed on A (what B did does not change the exit code)
+       2  usage or build error
+       3  no answer: nothing ran, everything was skipped, or pytest broke
+
+The C tests (build/tests) take seconds and have no filter: run them whole.
+"""
+import argparse, ast, collections, contextlib, fcntl, fnmatch, hashlib, json, os, re, shlex, shutil
+import subprocess, sys, time
+import xml.etree.ElementTree as ET
+
+HARNESS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+KEEP_BUILDS = 4
+
+# module name in the suite -> (arguments of ./configure, make target)
+BUILDABLE = {
+    "python": ("python --config=python3-config", "python3"),
+    "php": ("php", "php"),
+    "perl": ("perl", "perl"),
+    "ruby": ("ruby", "ruby"),
+}
+# Prerequisites that are options of the core, not language modules.
+CORE_FEATURES = {"openssl", "regex", "njs"}
+
+ALL = None      # every test file
+NOTHING = ()    # no pytest file covers it
+
+# Changed path -> test files. The first match wins; "@m" means every file that
+# needs module m. No match means ALL, so leave a file out when in doubt. A row
+# whose patterns match no test file also means ALL.
+CHANGED = [
+    (r"test/(test_[^/]+\.py)$", [r"\1"]),
+    (r"test/(python|php|perl|ruby|java|go|node)/", [r"@\1"]),
+    (r"test/njs/", ["test_njs*"]),
+    (r"test/wasm_component/", ["@wasm-wasi-component"]),
+    (r"test/wasm/", ["@wasm"]),
+    (r"src/test/", NOTHING),
+    (r"(docs|pkg|\.github|tools|fuzzing)/|[^/]*\.md$|(CHANGES|LICENSE|NOTICE)$", NOTHING),
+    (r"(?:src|auto/modules)/(python|perl|ruby|java)(/|$)", [r"@\1"]),
+    (r"src/nxt_java\.c$", ["@java"]),
+    (r"src/nxt_php_sapi\.c$|auto/modules/php$", ["@php"]),
+    (r"src/nodejs/|auto/modules/nodejs$", ["@node"]),
+    (r"go/|auto/modules/go$", ["@go"]),
+    (r"(?:src|auto/modules)/wasm-wasi-component(/|$)", ["@wasm-wasi-component"]),
+    (r"(?:src|auto/modules)/wasm(/|$)", ["@wasm"]),
+    (r"src/nxt_external\.c$", ["@go", "@node", "test_external*"]),
+    (r"src/nxt_http_static\.c$", ["test_static*"]),
+    (r"src/nxt_http_rewrite\.c$", ["*rewrite*"]),
+    (r"src/nxt_http_return\.c$", ["test_return*"]),
+    (r"src/nxt_http_set_headers\.c$", ["test_response_headers*"]),
+    (r"src/nxt_http_proxy\.c$", ["*proxy*", "test_upstreams*"]),
+    (r"src/nxt_upstream(_round_robin)?\.c$", ["test_upstreams*", "*proxy*"]),
+    (r"src/nxt_(http_websocket|h1proto_websocket|websocket|websocket_accept)\.c$", ["*websockets*"]),
+    (r"src/nxt_(http_compression|zlib|brotli|zstd)\.c$", ["*compress*"]),
+    (r"src/nxt_router_access_log\.c$", ["*access_log*"]),
+    (r"src/nxt_(http_js|js|script)\.c$", ["test_njs*"]),
+    (r"src/nxt_(openssl|cert)\.c$", ["*tls*"]),
+    (r"src/nxt_status\.c$", ["test_status*"]),
+    (r"src/nxt_otel\.[ch]$|src/otel/", ["test_otel*"]),
+]
+
+
+class Broken(Exception):
+    """A usage or build error: exit 2."""
+
+
+def git(repo, *args, check=True):
+    r = subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True)
+    if check and r.returncode:
+        raise Broken(f"git {' '.join(args)}: {r.stderr.strip()}")
+    return r.stdout.strip() if r.returncode == 0 else ""
+
+
+def commit_of(repo, ref):
+    return git(repo, "rev-parse", "--verify", "--end-of-options", ref + "^{commit}")
+
+
+def extract(repo, sha, dest, *paths):
+    """Unpack a commit, or some paths of it, into dest."""
+    os.makedirs(dest, exist_ok=True)
+    p = subprocess.Popen(["git", "-C", repo, "archive", sha, "--", *paths], stdout=subprocess.PIPE)
+    rc = subprocess.run(["tar", "xmf", "-", "-C", dest], stdin=p.stdout).returncode
+    p.stdout.close()
+    if p.wait() or rc:
+        raise Broken(f"cannot unpack {sha[:7]}")
+
+
+# ---- selection --------------------------------------------------------------
+
+def modules_of(path):
+    """The modules a test file names: its prerequisites and the language clients it imports."""
+    with open(path, encoding="utf-8") as f:
+        text = f.read()
+    found = {m.replace("_", "-") for m in re.findall(r"unit\.applications\.lang\.(\w+)", text)}
+    found = {"wasm-wasi-component" if m == "wasm-component" else m for m in found}
+    for node in ast.parse(text).body:
+        if not (isinstance(node, ast.Assign) and isinstance(node.value, ast.Dict)
+                and any(getattr(t, "id", "") == "prerequisites" for t in node.targets)):
+            continue
+        for key, value in zip(node.value.keys, node.value.values):
+            if getattr(key, "value", None) == "modules" and isinstance(value, ast.Dict):
+                found |= {k.value for k in value.keys if isinstance(k, ast.Constant)}
+    return found
+
+
+class Suite:
+    def __init__(self, test_dir):
+        self.modules = {n: modules_of(os.path.join(test_dir, n)) for n in sorted(os.listdir(test_dir))
+                        if n.startswith("test_") and n.endswith(".py")}
+        if not self.modules:
+            raise Broken(f"no test files in {test_dir}")
+
+    def match(self, pattern):
+        if pattern.startswith("@"):
+            return [n for n, mods in self.modules.items() if pattern[1:] in mods]
+        return [n for n in self.modules if fnmatch.fnmatchcase(n, pattern)]
+
+    def by_name(self, name):
+        """A NAME argument -> (files, node ids)."""
+        path, sep, node = name.partition("::")
+        base = path[5:] if path.startswith("test/") else path
+        files = self.match(base) or self.match(base + ".py")
+        if not files:
+            raise Broken(f"no test file matches {name}")
+        return (files, []) if not sep else ([], [f"{f}::{node}" for f in files])
+
+    def by_change(self, paths):
+        """Changed paths -> (files, lines that explain the choice)."""
+        files, why = set(), []
+        for path in paths:
+            for regex, patterns in CHANGED:
+                m = re.match(regex, path)
+                if m:
+                    break
+            else:
+                patterns = ALL
+            if patterns == NOTHING:
+                why.append(f"{path}: no pytest file")
+                continue
+            got = {f for p in patterns for f in self.match(m.expand(p))} if patterns else set()
+            if not got:
+                # A deleted test file needs no run; anything else unknown needs all of them.
+                if re.match(CHANGED[0][0], path):
+                    why.append(f"{path}: deleted")
+                    continue
+                return set(self.modules), why + [f"{path}: not in the table, so every test file"]
+            files |= got
+            why.append(f"{path}: {len(got)} files")
+        return files, why
+
+
+def changed_paths(repo, base, tip):
+    """Paths changed since the merge base. tip None: the working tree, new files included."""
+    start = git(repo, "merge-base", commit_of(repo, base), tip or "HEAD", check=False)
+    if not start:
+        raise Broken(f"no merge base with {base}: a shallow clone? fetch more history")
+    out = git(repo, "diff", "--name-only", "--no-renames", start, *([tip] if tip else [])).splitlines()
+    if not tip:
+        out += git(repo, "ls-files", "--others", "--exclude-standard").splitlines()
+    return sorted(set(out))
+
+
+# ---- builds -----------------------------------------------------------------
+
+@contextlib.contextmanager
+def build_lock(work):
+    with open(os.path.join(work, "lock"), "w") as f:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print("==> waiting for another test-part build", file=sys.stderr)
+            fcntl.flock(f, fcntl.LOCK_EX)
+        yield
+
+
+def build(repo, sha, core, modules, jobs, work, log):
+    """Build a commit in the one build directory.
+
+    Returns the stored build, and the modules that this host cannot configure."""
+    key = hashlib.sha256(json.dumps([core, sorted(modules)]).encode()).hexdigest()[:8]
+    store = os.path.join(work, "builds", f"{sha[:12]}-{key}")
+    if os.path.isfile(os.path.join(store, "missing")):
+        os.utime(store)
+        print(f"==> {sha[:7]}: reusing its stored build", file=sys.stderr)
+        with open(os.path.join(store, "missing")) as f:
+            return store, set(f.read().split())
+
+    src = os.path.join(work, "src")
+    if not os.path.isdir(os.path.join(src, ".git")):
+        subprocess.run(["git", "init", "-q", src], check=True)
+    objects = os.path.join(repo, git(repo, "rev-parse", "--git-path", "objects"))
+    with open(os.path.join(src, ".git/objects/info/alternates"), "w") as f:
+        f.write(os.path.realpath(objects) + "\n")
+    git(src, "checkout", "-q", "-f", "--detach", sha)
+    git(src, "clean", "-fdq")
+
+    env = dict(os.environ, CARGO_INCREMENTAL="0")
+    env.pop("CARGO_TARGET_DIR", None)   # it breaks the install of wasm-wasi-component
+    cc = ["--cc=ccache " + os.environ.get("CC", "cc")] if shutil.which("ccache") else []
+    # Old objects may not match the new options, so build/ starts empty; ccache
+    # and the cargo target directories, which are outside it, do the saving.
+    shutil.rmtree(os.path.join(src, "build"), ignore_errors=True)
+    missing, t0 = set(), time.time()
+    with open(log, "w") as out:
+        def step(*cmd, may_fail=False):
+            print("+ " + shlex.join(cmd), file=out, flush=True)
+            if subprocess.run(cmd, cwd=src, env=env, stdout=out, stderr=out, stdin=subprocess.DEVNULL).returncode == 0:
+                return True
+            if may_fail:
+                return False
+            raise Broken(f"{sha[:7]}: {shlex.join(cmd)} failed, see {log}")
+
+        step("./configure", *cc, *shlex.split(core))
+        step("make", f"-j{jobs}")
+        for m in sorted(modules):
+            conf, target = BUILDABLE[m]
+            # No headers for it on this host: its tests are skipped. A module
+            # that configures and then does not compile is an error.
+            if step("./configure", *conf.split(), may_fail=True):
+                step("make", f"-j{jobs}", target)
+            else:
+                missing.add(m)
+    print(f"==> {sha[:7]}: built in {time.time() - t0:.0f} s"
+          f" (modules: {' '.join(sorted(modules - missing)) or 'none'})", file=sys.stderr)
+
+    part = store + ".part"
+    shutil.rmtree(part, ignore_errors=True)
+    shutil.copytree(os.path.join(src, "build"), os.path.join(part, "build"), symlinks=True)
+    with open(os.path.join(part, "missing"), "w") as f:
+        f.write(" ".join(sorted(missing)))
+    shutil.rmtree(store, ignore_errors=True)
+    os.rename(part, store)
+    return store, missing
+
+
+def prune_builds(work, in_use):
+    root = os.path.join(work, "builds")
+    stores = sorted((os.path.join(root, n) for n in os.listdir(root)), key=os.path.getmtime, reverse=True)
+    for old in [s for s in stores[KEEP_BUILDS:] if s not in in_use]:
+        shutil.rmtree(old, ignore_errors=True)
+
+
+# ---- runs -------------------------------------------------------------------
+
+def make_stage(stage, repo, sha, checkout, build_dir, tests):
+    """A tree pytest can run in: this build, and the tests of A. conftest.py takes
+    <root>/build and nothing else, and some tests write into <root>/test."""
+    if sha:
+        extract(repo, sha, stage)
+        shutil.rmtree(os.path.join(stage, "test"), ignore_errors=True)
+    else:
+        os.makedirs(stage)
+        for name in os.listdir(checkout):
+            if name not in ("test", "build", ".git"):
+                os.symlink(os.path.join(checkout, name), os.path.join(stage, name))
+    shutil.copytree(tests, os.path.join(stage, "test"), symlinks=True)
+    os.symlink(build_dir, os.path.join(stage, "build"))
+
+
+def run_once(stage, args, prefix):
+    """One pytest run -> {test: "pass" | "fail" | "skip"}, or None when pytest gave no verdict."""
+    xml, log = prefix + ".xml", prefix + ".log"
+    cmd = [os.path.join(HARNESS, "tools/test-isolated"), "-s", stage, "--port", "auto", f"--junitxml={xml}", *args]
+    with open(log, "w") as out:
+        rc = subprocess.run(cmd, stdout=out, stderr=out, stdin=subprocess.DEVNULL,
+                            env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1")).returncode
+    if rc not in (0, 1, 5):
+        return None
+    try:
+        cases = ET.parse(xml).getroot().iter("testcase")
+    except (OSError, ET.ParseError):
+        return None
+    result = {}
+    for case in cases:
+        name = f"{case.get('classname', '').rpartition('.')[2]}::{case.get('name')}"
+        kinds = {child.tag for child in case}
+        state = "fail" if kinds & {"failure", "error"} else "skip" if "skipped" in kinds else "pass"
+        # A teardown error is a second entry for the same test: the worse one counts.
+        if result.get(name) != "fail":
+            result[name] = state
+    if rc == 1 and "fail" not in result.values():
+        return None
+    return result
+
+
+class Target:
+    """One build under test, and what its runs gave."""
+
+    def __init__(self, tag, name, stage):
+        self.tag, self.name, self.stage, self.runs = tag, name, stage, []
+
+    def failures(self):
+        return collections.Counter(t for r in self.runs if r for t, s in r.items() if s == "fail")
+
+    def count(self, state):
+        return len({t for r in self.runs if r for t, s in r.items() if s == state})
+
+    def broken(self):
+        return self.runs.count(None)
+
+    def ran(self):
+        return any(s != "skip" for r in self.runs if r for s in r.values())
+
+    def verdict(self):
+        n = len(self.runs)
+        if self.broken():
+            return f"{self.tag} {self.name}: NO ANSWER, pytest broke in {self.broken()}/{n} runs"
+        if not self.ran():
+            return f"{self.tag} {self.name}: NO ANSWER, no test ran, {self.count('skip')} skipped"
+        fails = self.failures()
+        green = sum("fail" not in r.values() for r in self.runs)
+        tests = len({t for r in self.runs for t, s in r.items() if s != "skip"})
+        text = f"{self.tag} {self.name}: {green}/{n} runs green, {tests} tests, {self.count('skip')} skipped"
+        if fails:
+            shown = ", ".join(f"{t} {c}/{n}" for t, c in fails.most_common(3))
+            text += f", fails {shown}" + (f" and {len(fails) - 3} more" if len(fails) > 3 else "")
+        return text
+
+    def summary(self):
+        return {"build": self.name, "runs": len(self.runs), "broken": self.broken(),
+                "skipped": self.count("skip"), "failures": dict(self.failures())}
+
+
+# ---- main -------------------------------------------------------------------
+
+def parse(argv):
+    p = argparse.ArgumentParser(prog="test-part", usage="tools/test-part [options] [NAME...]   (--help for all)",
+                                description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("names", nargs="*", metavar="NAME", help=argparse.SUPPRESS)
+    p.add_argument("-s", "--src", default=os.environ.get("UNIT_SRC") or os.path.join(HARNESS, "src"),
+                   help=argparse.SUPPRESS)
+    p.add_argument("-k", dest="expr", help=argparse.SUPPRESS)
+    for flag in ("--changed", "--ref", "--against"):
+        p.add_argument(flag, help=argparse.SUPPRESS)
+    p.add_argument("--module", action="append", default=[], help=argparse.SUPPRESS)
+    p.add_argument("--configure", default="--openssl --zlib", help=argparse.SUPPRESS)
+    p.add_argument("--pytest", default="", help=argparse.SUPPRESS)
+    p.add_argument("--repeat", type=int, default=1, help=argparse.SUPPRESS)
+    p.add_argument("--jobs", type=int, default=os.cpu_count(), help=argparse.SUPPRESS)
+    p.add_argument("--list", action="store_true", help=argparse.SUPPRESS)
+    args = p.parse_intermixed_args(argv)
+    if args.repeat < 1:
+        p.error("--repeat needs 1 or more")
+    if not (args.names or args.module or args.changed or args.expr):
+        p.error("select something: a NAME, --module, --changed or -k")
+    return args
+
+
+def is_checkout(path):
+    return os.path.isfile(os.path.join(path, "configure"))
+
+
+def select(args, suite, repo, sha):
+    files, nodes, why = set(), [], []
+    for name in args.names:
+        f, n = suite.by_name(name)
+        files |= set(f)
+        nodes += n
+    for module in args.module:
+        got = suite.match("@" + module)
+        if not got:
+            raise Broken(f"no test file needs module {module}")
+        files |= set(got)
+    if args.changed:
+        got, why = suite.by_change(changed_paths(repo, args.changed, sha))
+        files |= got
+    if args.expr and not (args.names or args.module or args.changed):
+        files = set(suite.modules)
+    nodes = [n for n in nodes if n.partition("::")[0] not in files]
+    return files, nodes, why
+
+
+def run(args, session, work):
+    repo = os.path.abspath(args.src)
+    if not is_checkout(repo):
+        raise Broken(f"{repo} holds no ./configure, so it is not a FreeUnit checkout")
+    if not os.path.isfile(os.path.join(repo, "test/unit/port.py")):
+        raise Broken(f"{repo} has no test/unit/port.py: it predates FreeUnit 2149f582, use tools/test-isolated")
+    sha = commit_of(repo, args.ref) if args.ref else None
+
+    if sha:
+        extract(repo, sha, os.path.join(session, "a-tests"), "test")
+        tests = os.path.join(session, "a-tests/test")
+    else:
+        tests = os.path.join(repo, "test")
+    suite = Suite(tests)
+    files, nodes, why = select(args, suite, repo, sha)
+    for line in why:
+        print("    " + line, file=sys.stderr)
+    touched = files | {n.partition("::")[0] for n in nodes}
+    if not touched:
+        print("PARTIAL no pytest file covers this change; nothing ran | not a release check")
+        return 3
+    needed = set().union(*(suite.modules[f] for f in touched)) - CORE_FEATURES
+    modules = needed & set(BUILDABLE)
+    if args.list:
+        print("\n".join(sorted(files) + nodes))
+        print(f"{len(touched)} of {len(suite.modules)} test files | modules: {' '.join(sorted(needed)) or 'none'}")
+        return 0
+
+    core = args.configure
+    if any(f.startswith("test_otel") for f in touched) and "--otel" not in core.split():
+        core += " --otel"
+
+    # A and B: (tag, commit or None, checkout or None)
+    wanted = [("A", sha, None if sha else repo)]
+    if args.against:
+        if is_checkout(args.against):
+            wanted.append(("B", None, os.path.abspath(args.against)))
+        else:
+            wanted.append(("B", commit_of(repo, args.against), None))
+    not_built = needed - modules if any(w[1] for w in wanted) else set()
+
+    targets, in_use = [], set()
+    for tag, commit, checkout in wanted:
+        if commit:
+            with build_lock(work):
+                store, missing = build(repo, commit, core, modules, args.jobs, work, os.path.join(session, f"build-{tag}.log"))
+                in_use.add(store)
+                not_built |= missing
+                prune_builds(work, in_use)
+            name = commit[:7]
+        else:
+            store = checkout
+            name = git(checkout, "rev-parse", "--short=7", "HEAD", check=False) or "no-git"
+            # The build may be older than HEAD, and nothing here can tell.
+            name += " (build as found)"
+        if not os.path.isfile(os.path.join(store, "build/sbin/unitd")):
+            raise Broken(f"{store} holds no build/sbin/unitd; build it, or use --ref")
+        stage = os.path.join(session, tag.lower())
+        make_stage(stage, repo, commit, checkout, os.path.join(store, "build"), tests)
+        targets.append(Target(tag, name, stage))
+
+    whole = len(files) == len(suite.modules)
+    selection = ["test"] if whole else [f"test/{f}" for f in sorted(files)] + [f"test/{n}" for n in nodes]
+    pytest_args = selection + (["-k", args.expr] if args.expr else []) + shlex.split(args.pytest)
+    for i in range(1, args.repeat + 1):
+        for t in targets:
+            t0 = time.time()
+            t.runs.append(run_once(t.stage, pytest_args, os.path.join(session, f"{t.tag}-{i}")))
+            r = t.runs[-1]
+            state = "broke" if r is None else "red" if "fail" in r.values() else "green" if t.ran() else "nothing ran"
+            print(f"==> run {i}/{args.repeat} {t.tag}: {state}, {time.time() - t0:.0f} s", file=sys.stderr)
+
+    scope = f"{len(touched)} of {len(suite.modules)} test files" + (f", -k {shlex.quote(args.expr)}" if args.expr else "")
+    if nodes:
+        scope += ", single tests"
+    line = " | ".join([f"PARTIAL {scope}", *(t.verdict() for t in targets),
+                       *([f"modules not built, their tests skipped: {' '.join(sorted(not_built))}"] if not_built else []),
+                       "not a release check"])
+    with open(os.path.join(session, "summary.json"), "w") as f:
+        json.dump({"kind": "partial-test", "release_check": False, "line": line, "files": sorted(touched),
+                   "expr": args.expr, "configure": core, "not_built": sorted(not_built), "targets": {t.tag: t.summary() for t in targets}}, f, indent=1)
+    print(f"==> logs: {session}", file=sys.stderr)
+    print(line)
+    if any(t.broken() or not t.ran() for t in targets):
+        return 3
+    return 1 if targets[0].failures() else 0
+
+
+def main(argv):
+    args = parse(argv)
+    work = os.path.join(os.environ.get("TEST_PART_DIR") or os.path.join(HARNESS, "run/test-part"))
+    work = os.path.abspath(work)
+    session = os.path.join(work, "logs", time.strftime("%Y%m%d-%H%M%S") + f"-{os.getpid()}")
+    os.makedirs(session)
+    os.makedirs(os.path.join(work, "builds"), exist_ok=True)
+    try:
+        return run(args, session, work)
+    except Broken as e:
+        print(f"test-part: {e}", file=sys.stderr)
+        return 2
+    finally:
+        # The trees are copies; the logs stay.
+        for name in ("a", "b", "a-tests"):
+            shutil.rmtree(os.path.join(session, name), ignore_errors=True)
+        if not os.listdir(session):
+            os.rmdir(session)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
