@@ -4,7 +4,7 @@ pr,title,kind,component,class,found,other_way,open_bugs
 1135,Python: ignore the body of an ASGI WebSocket handshake,bug,lang-module,logic,not stated,,
 1133,"Keep the ""@"" of an abstract socket in the parsed string",bug,process,parsing,Review of master,,
 1132,Proxy: release the request once when a chunk header fails,bug,http,lifetime,Review of master,,
-1131,Isolation: unmount what was mounted behind a link in the rootfs,bug,process,logic,Review of master,,
+1131,Isolation: unmount what was mounted behind a link in the rootfs,bug,process,logic,Review of master,,0
 1129,Docker: warn when several .json files replace each other,bug,other,config,not stated,,
 1134,Docs: abstract socket version and PHP minimums,docs,,,,,
 992,--pid none,feature,,,,,
@@ -60,4 +60,5 @@ pr,title,kind,component,class,found,other_way,open_bugs
 1149,Remove the requests of an ending context from port lists,bug,libunit,lifetime,not stated,,
 1150,"Twelve bugs in the core, Python and Go",bug,several,several,not stated,,12
 1151,"Thirteen bugs in the router, Node.js, Java and the configuration",bug,several,several,not stated,,13
-1152,Isolation: rootfs mounts in a mount namespace (instead of 1131),bug,process,logic,not stated,,0
+1152,Isolation: rootfs mounts in a mount namespace (instead of 1131),bug,process,logic,not stated,,
+1153,"Give worker threads a full stack on musl (Java, Python, Perl)",bug,lang-module,config,not stated,,

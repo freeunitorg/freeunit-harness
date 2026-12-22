@@ -42,8 +42,8 @@ class BugStatsTest(unittest.TestCase):
         for name in ("bug_class.csv", "bug_component.csv", "bug_matrix.csv", "bug_year.csv"):
             self.assertEqual(sum(int(x["count"]) for x in self.rows(name)), 649, name)
         self.assertEqual(self.rows("bug_month.csv")[-1],
-                         {"month": "2026-12", "count": "30", "open": "43"})
-        self.assertEqual(sum(int(x["bugs"]) for x in self.rows("release_prs.csv")), 73)
+                         {"month": "2026-12", "count": "30", "open": "44"})
+        self.assertEqual(sum(int(x["bugs"]) for x in self.rows("release_prs.csv")), 74)
 
     def test_same_input_same_bytes(self):
         self.build("out"), self.build("again")
