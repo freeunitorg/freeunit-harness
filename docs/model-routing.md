@@ -47,6 +47,8 @@ which window it fits, see [context-priming.md](context-priming.md).
 
 ## Routing table
 
+For a run that nobody watches, see also [autonomous-work.md](autonomous-work.md).
+
 | Job | Model | Why |
 |---|---|---|
 | Embargoed GHSA, client code | Claude (Max) | hard rule above |

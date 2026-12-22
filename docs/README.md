@@ -37,6 +37,7 @@ How FreeUnit works, written against the source tree, and how this harness is run
 | [agent-tools.md](agent-tools.md) | agy, dsh and OpenCode next to Claude Code and Codex: install state, instruction and skill discovery, scripted use, models and cost, which tool for which job. Draft. |
 | [model-routing.md](model-routing.md) | which LLM gets which job; what may leave Claude (embargoed GHSA, client code). Draft. |
 | [review-pipeline.md](review-pipeline.md) | who reviews a change (DeepSeek, Codex, Fable, Sonnet), in what order, cost and skip rules per stage; a request-a-review cheat sheet. Draft. |
+| [autonomous-work.md](autonomous-work.md) | what an agent may do without supervision, with which model and check, what stays with the maintainer; each rule marked as measured here or only reported. Draft. |
 | [context-priming.md](context-priming.md) | when to load router + libunit + port whole into one 1M subagent, which pack level for which task, how to brief it; built by `tools/build-pack.py` |
 | [public-harness-plan.md](public-harness-plan.md) | plan to publish this harness: scrub inventory, `check-public.sh` spec, agent survey, contribution recipes with token budgets, repository shape, phases. Plan, 2026-10-07. |
 
