@@ -207,6 +207,17 @@ class TrailerTest(unittest.TestCase):
             self.assertIn("takes no address", self.problems("x\n\nReviewed-by: %s %s\n" % (name, ADDR))[0])
         self.assertIn("unknown model", self.problems("x\n\nReviewed-by: GPT-6.3-Astra minimal (codex 0.177.4)\n")[0])
 
+    def test_claude_56_models_own_the_bare_aliases(self):
+        for family in ("Opus", "Sonnet"):
+            name = "Claude %s 5.6" % family
+            for model in (name, "Claude %s 5.5" % family):
+                self.assertEqual(self.problems("x\n\nCo-Authored-By: %s (claude 2.1.354) %s\n" % (model, ADDR)), [], model)
+                self.assertEqual(self.comment("x\n\nReviewed-by: %s (claude 2.1.354)\n" % model), [], model)
+            for alias in (family.lower(), "claude-%s-5-6" % family.lower()):
+                self.assertEqual(self.problems("x\n\nReviewed-by: %s\n" % alias),
+                                 ["line 3: %r is an alias; use %r" % (alias, name)])
+            self.assertIn("unknown model", self.problems("x\n\nReviewed-by: Claude %s 5.7 %s\n" % (family, ADDR))[0])
+
     def test_gemini_4_agy_models_with_and_without_effort(self):
         for trailer in (
             "Reviewed-by: Gemini 4 Hydrogen (agy 1.5.22)",

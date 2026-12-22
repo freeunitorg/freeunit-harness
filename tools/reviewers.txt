@@ -4,8 +4,10 @@
 # tools/check-trailers.py reads this file. Add a model here before its first trailer.
 Claude Fable 5.2	addr	claude-fable-5-2,fable
 Claude Fable 5.1	addr	claude-fable-5-1
-Claude Opus 5.5	addr	claude-opus-5-5,opus
-Claude Sonnet 5.5	addr	claude-sonnet-5-5,sonnet
+Claude Opus 5.6	addr	claude-opus-5-6,opus
+Claude Opus 5.5	addr	claude-opus-5-5
+Claude Sonnet 5.6	addr	claude-sonnet-5-6,sonnet
+Claude Sonnet 5.5	addr	claude-sonnet-5-5
 Claude Haiku 5.5	addr	claude-haiku-5-5,haiku
 Claude Opus 5	addr	claude-opus-5
 Claude Opus 4.8	addr	claude-opus-4-8
