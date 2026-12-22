@@ -153,6 +153,18 @@ def check_label(where, kind, component, klass):
         die(f'{where}: unknown class "{klass}"')
 
 
+def open_count(number, r):
+    """The bugs of an open pull request: 1, or the number in open_bugs."""
+    count = r['open_bugs']
+    if r['kind'] != 'bug':
+        if count:
+            die(f'PR {number}: open_bugs is only for the kind "bug"')
+        return 0
+    if count and not count.isdigit():
+        die(f'PR {number}: open_bugs "{count}" is not a number')
+    return int(count or 1)
+
+
 def build(args):
     conf = load_config(args.config)
     with open(args.input, encoding='utf-8') as f:
@@ -216,13 +228,13 @@ def build(args):
             state, bugs = 'merged', bugs_of[number]
         elif p['state'] == 'open':
             state = 'conflict' if p['mergeable_state'] == 'dirty' else 'open'
-            bugs = int(r['kind'] == 'bug')
+            bugs = open_count(number, r)
             open_bugs += bugs
             if state == 'conflict':
                 conflicts.append(number)
         else:
             continue
-        if (bugs > 0) != (r['kind'] == 'bug'):
+        if state == 'merged' and (bugs > 0) != (r['kind'] == 'bug'):
             die(f'PR {number}: kind is "{r["kind"]}", but its commits have '
                 f'{bugs} bugs')
         there = number in pr_picked or p['merge_commit_sha'] in picked
@@ -266,7 +278,7 @@ def build(args):
         ('code_defects', sum(matrix.values()),
          f'{fixes} on master since {conf["since"][:10]}'),
         ('rel_bugs_on_branch', on_branch, 'fixing commits picked with -x'),
-        ('rel_bugs_open', open_bugs, 'open pull requests that fix a bug'),
+        ('rel_bugs_open', open_bugs, 'bugs fixed in open pull requests'),
         ('rel_commits', snap['candidate']['commits'],
          f'candidate {snap["heads"]["candidate"][:8]} over '
          f'{conf["release_branch"]}'),

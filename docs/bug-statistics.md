@@ -25,7 +25,7 @@ tools/bug-stats.py build -c $D/config.json -i $D/snapshot-2026-12-22.json -o /tm
 ```
 
 It prints 649 defects, 30 of them since 1 December 2026, 30 on the release
-candidate and 7 in open pull requests.
+candidate and 43 in open pull requests.
 
 To take a new snapshot you also need `gh` with a login and a full clone of the
 server. `fetch` adds objects to that clone and changes no branch:
@@ -49,7 +49,10 @@ snapshots first.
   that is in the same pull request. The `reason` column gives the reason for a
   commit that looks like a fix but does not count.
 - An open pull request that fixes a bug counts as one bug in progress, in the
-  month of the snapshot. It is in no other table.
+  month of the snapshot. It is in no other table. The `open_bugs` column gives
+  another number: how many bugs the pull request says it fixes, or 0 when it is
+  the alternative to another open pull request. After the merge only the commits
+  count, and this column is not read.
 
 A backport is not a second bug. The tool only checks if the commit is on the
 release branch, through the `(cherry picked from commit ...)` line that
