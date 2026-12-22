@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """model-quorum -- one blind vote per open model on a public FreeUnit change, every reason and finding checked by hand.
 
-  model-quorum prepare <run> --pr [LABEL=]N ... --choice KEY=MEANING ... -q TEXT|@FILE [--base BRANCH] [--url URL]
-                             fetch the public pull request heads, write the tree, the diffs and the prompt; asks no model
+  model-quorum prepare <run> --pr [LABEL=]N ... --choice KEY=MEANING ... -q TEXT|@FILE [--base BRANCH|#N] [--url URL]
+                             fetch the public pull request heads, write the tree, the diffs and the prompt; asks no model.
+                             --base "#N" is the head of pull request N, for a change that stands on top of it
   model-quorum prompt <run>  print the prompt; read it before the first vote
   model-quorum run <run> -m PROVIDER/MODEL ... [--jobs N] [--timeout SEC] [--retry-void] [--allow-paid]
                              ask each model once. opencode/<id> runs in OpenCode, in its own session and empty home, and
@@ -162,7 +163,8 @@ def prepare(name, prs, choices, question, base="master", url=URL):
     try:
         repo, tree, changes = os.path.join(tmp, "git"), os.path.join(tmp, "tree"), {}
         subprocess.run(["git", "init", "-q", "--bare", repo], check=True)
-        git(repo, "fetch", "-q", "--no-tags", url, f"+refs/heads/{base}:refs/heads/base",
+        start = f"refs/pull/{base[1:]}/head" if re.fullmatch(r"#[0-9]+", base) else f"refs/heads/{base}"
+        git(repo, "fetch", "-q", "--no-tags", url, f"+{start}:refs/heads/base",
             *(f"+refs/pull/{n}/head:refs/heads/{label}" for label, n in prs.items()))
         os.makedirs(tree)
         for label, n in prs.items():

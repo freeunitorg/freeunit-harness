@@ -41,6 +41,8 @@ tools/model-quorum prompt rootfs | less
 ```
 
 For a review of one change: `--pr 1131 --choice MERGE="..." --choice FIX="..."`.
+For a pull request on top of another one, add `--base "#1152"` with the number of
+the lower one; without it the diff has both.
 
 **2. Read the prompt.** It is the last moment to take something out. Do not
 write there what the project cares about most, such as "security first": it

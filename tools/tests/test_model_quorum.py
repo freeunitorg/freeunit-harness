@@ -107,6 +107,17 @@ class QuorumTest(unittest.TestCase):
         for part in ("+    new_line_of_x(task);", "The claim of y.", "Which one?", "X = take x"): self.assertIn(part, text)
         self.assertNotIn("#1", text)
 
+    def test_prepare_takes_a_pull_request_as_the_base(self):
+        self.prepared()
+        self.git("checkout", "-q", "-B", "w", "refs/pull/1/head")
+        self.write("src/b.c", "int on_top_of_x;\n")
+        self.git("add", "-A"); self.git("commit", "-q", "-m", "change z")
+        self.git("update-ref", "refs/pull/3/head", "HEAD")
+        d = mq.prepare("stacked", {"Z": "3"}, CHOICES, "Sound?", base="#1", url=self.repo)
+        with open(os.path.join(d, "tree", "Z.diff")) as f: diff = f.read()
+        self.assertIn("+int on_top_of_x;", diff)
+        self.assertNotIn("new_line_of_x", diff)
+
     def test_prepare_refuses_bad_input(self):
         good = ["--pr", "X=1", "--choice", "X=a", "--choice", "Y=b", "-q", "?"]
         for args in (["../x", *good], ["t", *good, "--url", "ssh://github.com/a/b"], ["t", *good, "--url", "https://user:pw" + "@host.invalid/a/b"],
