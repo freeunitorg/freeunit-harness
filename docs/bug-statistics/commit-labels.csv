@@ -60,3 +60,79 @@ d13ee448,bug,libunit,leak,,libunit: close the socketpair when SO_PASSCRED setup 
 fb6cb2fa,test,,,,test: compare the abstract socket bind error with the libc's strerror()
 6c4bd867,bug,router,race,,router: keep a process that the idle timer stops until it exits
 0ae73b76,ci,,,,build(deps): Bump softprops/action-gh-release from 3.0.5 to 3.0.6
+0d16765c,bug,lang-module,logic,,Python: ignore the body of an ASGI WebSocket handshake
+72f81410,bug,process,parsing,,"fix(sockaddr): keep the ""@"" of an abstract socket in the parsed string"
+ed33a344,bug,http,lifetime,,fix(proxy): release the request once when a chunk header fails
+42d7b1eb,bug,router,lifetime,,fix(router): end a configuration apply with the task of the engine
+be6913d7,docs,,,,docs: correct the abstract socket version and the PHP minimums
+ddb0482e,bug,other,config,,docker: warn when several .json files replace each other
+0020cdd5,docs,,,,docker: document the initial configuration of the images
+c54d7023,internal,,,correction of a fix in the same pull request,docker: keep the 1.37.3 order of /docker-entrypoint.d/
+4f0123ab,docs,,,,docker: say when the applications start twice
+6b75313c,bug,conf-controller,logic,,controller: send the whole response
+a167b672,bug,lang-module,logic,,fix(python): correct ASGI HTTP receive() at the end of a response
+c35dda30,bug,lang-module,logic,,fix(python): correct ASGI WebSocket receive() and send() at a disconnect
+f759688f,bug,port-ipc,logic,,fix(port): keep the socket mark count right after a message with no mark
+dceef9ef,bug,libunit,errorpath,,fix(libunit): do not count a failed segment against the shm limit
+b5748b6c,bug,router,lifetime,,fix(router): keep the queue of a restarted application for its requests
+73f1139c,bug,process,trust,,Isolation: make the mounts of a rootfs in a mount namespace
+f49e5b37,internal,,,correction of a fix in the same pull request,Isolation: no mount namespace when there is nothing to mount
+05f3d4c2,internal,,,correction of an error message after a fix in the same pull request,"Isolation: correct the error for ""credential"" without ""mount"""
+bd708526,internal,,,correction of a fix in the same pull request,Isolation: start without the mount namespace if the host refuses it
+b2fba1b1,internal,,,no functional change,Isolation: compute the length of a mount destination once
+b81f319c,test,,,,test: find the processes of an application only in the unitd of the test
+6d5f3cb9,internal,,,correction of a fix in the same pull request,Isolation: follow no symlink for the unmount without a mount namespace
+b4efb90d,test,,,,test: allow more mounts in an application than the test made
+2f9184cb,bug,process,errorpath,,Isolation: fix a crash of main with a rootfs and no CAP_SETUID
+91d50b8e,bug,router,race,,fix(router): bound the time that a stopped idle process blocks requests
+89077a9b,bug,process,race,,fix(main): exit when a signal meets the start or the exit of a process
+7115a2a6,bug,router,lifetime,,fix(router): remove the context ports of a freed application from rt->ports
+3bb87b67,bug,process,race,,fix(main): reset an ignored SIGCHLD at start
+4e7b973b,bug,process,lifetime,,fix(main): copy the application name out of the START_PROCESS message
+1fe43695,bug,libunit,lifetime,,fix(libunit): remove the requests of a context that ends from port lists
+30acd189,bug,http,errorpath,,fix(http): compress a static file without mappings
+98797d47,bug,lang-module,race,,fix(python): stop a process whose ASGI lifespan has returned
+3a581973,bug,lang-module,logic,,fix(python): read the headers of an ASGI response from an iterator once
+e41a0c0e,bug,lang-module,logic,,fix(python): keep a WebSocket CLOSE apart from an unfinished message
+01e44825,bug,lang-module,errorpath,,fix(python): keep the WSGI length limit when start_response() fails
+23c5c2b5,bug,http,parsing,,"fix(http): refuse an empty ""chroot"" of a static share"
+38d7c5ed,internal,,,reverted in the same pull request,fix(sockaddr): refuse an IPv4 octet that overflows
+194f7619,bug,lang-module,race,,fix(go): do not lose the wake-up of a large response
+32c751aa,bug,process,errorpath,,fix(main): answer the controller when fork() fails for a store
+e649a780,bug,http,logic,,"fix(http): apply ""rewrite"" once with variables in ""pass"""
+d119246e,bug,conf-controller,config,,fix(controller): keep the files that the stored configuration names
+432eff47,bug,http,parsing,,fix(http): refuse a malformed IPv4 address with a prefix
+7ac52943,internal,,,completes a fix in the same pull request,fix(controller): keep the stored configuration after a failed start
+f95fa2ed,internal,,,correction of a fix in the same pull request,fix(http): accept 255.255.255.255 with a prefix again
+71e115bd,docs,,,changes a comment,docs(python): correct the comment about a failed start_response()
+a274a076,test,,,,"test: skip without tmpfs or OpenSSL, and watch one process"
+42ad8ef4,internal,,,revert of a commit in the same pull request,revert: fix(sockaddr): refuse an IPv4 octet that overflows
+0969c511,internal,,,correction of a fix in the same pull request,fix(http): load a stored malformed IPv4 address with a prefix
+1474c5f6,ci,,,,ci: run the test of a stored malformed address
+47cdd9a5,test,,,,tests: fix an IPv4 octet test where nxt_uint_t is 64-bit
+810cb49a,bug,lang-module,errorpath,,node: do not send the data of a write() after end()
+aecb1d41,bug,lang-module,logic,,node: send short strings in the encoding of the caller
+3aa9209f,bug,lang-module,logic,,node: end a response after its queued output
+e0feb72b,bug,lang-module,logic,,"node: emit ""drain"" on each response that has to wait"
+1c5443c2,bug,lang-module,logic,,node: complete a WebSocket close that the server started
+10b2c56b,bug,lang-module,logic,,java: skip the request body that is in a file
+53020b67,bug,libunit,errorpath,,unit: finish a request that is answered with an error after the upgrade
+09ad658f,bug,lang-module,lifetime,,java: do not close a request that the handler has not seen
+071b72e1,bug,lang-module,errorpath,,java: clear an exception of the WebSocket close handler
+91b21f28,bug,conf-controller,config,,"conf: reject a null character in Python ""module"" and ""callable"""
+5a68dc44,bug,conf-controller,config,,"conf: check the range of the numbers in ""uidmap"" and ""gidmap"""
+723227a9,bug,router,lifetime,,router: do not use a request after it was freed on a requeue
+f1acefb1,bug,other,bounds,,"conf: do not read past the version of a module for a bad ""type"""
+372f9f76,internal,,,correction of a fix in the same pull request,conf: load a stored configuration with a bad map number or Python name
+9707f658,bug,lang-module,logic,,fix(app): give worker threads a full stack on musl
+1a05fc4a,ci,,,,ci: survive a slow mirror in the dnf jobs
+20a2e7bb,bug,http,lifetime,,Proxy: fixed $response_header_* in the access log.
+12c43f50,ci,,,,ci: give the module tests 20 minutes instead of 12
+c04ce52a,bug,router,lifetime,,Router: copied the header of an application response.
+5b58919c,bug,http,race,,Proxy: ignored upstream events after the request failed.
+63c7d05f,bug,http,leak,,Proxy: released an upstream request that was not sent.
+5fa571f0,bug,http,logic,,"Proxy: completed a response with ""Content-Length: 0"" at once."
+a929303b,bug,router,lifetime,,Router: released the TLS configuration before its pool.
+bb2e3ac3,bug,process,errorpath,,Main: removed the file of a Unix socket that is not used.
+084e5891,bug,router,lifetime,,Router: unlinked the old listener configurations.
+93afde8f,test,,,,Tests: waited for the upstream of the unsent request test.
