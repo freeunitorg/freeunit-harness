@@ -31,3 +31,5 @@ CVE-2026-31431
 re:/home/runner/
 # Home directory of Alpine's public package build user.
 re:/home/buildozer/
+# The IPv4 broadcast address, in the subject of a server commit.
+255.255.255.255
