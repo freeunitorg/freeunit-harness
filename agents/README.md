@@ -21,6 +21,8 @@ nothing here restates them.
 | [`ci-watcher`](ci-watcher.md) | a run/PR that must reach a terminal state before anything else moves | one conclusion line and the failing jobs |
 | [`adversarial-reviewer`](adversarial-reviewer.md) | a diff or a claim you *want* to be true | findings with `file:line`, plus what it could not verify |
 | [`independent-verifier`](independent-verifier.md) | one specific claim somebody else already "verified" | the claim re-derived from the artifact, or contradicted |
+| [`bug-hunter`](bug-hunter.md) | one slice of C source and one bug class, as one of many ([hunt skill](../skills/freeunit-hunt/SKILL.md)) | at most four candidates, not proven |
+| [`bug-verifier`](bug-verifier.md) | the shortlist of a bug hunt | each candidate reproduced or disproved by a run, with a small patch and a test |
 | [`release-orchestrator`](release-orchestrator.md) | a merge order to hold across many hours and several branch moves | the next exact command, for a human to run |
 | [`remote-builder`](remote-builder.md) | a build, a codegen, or a test run that must happen off this laptop | the artifact, its provenance, and a fidelity check |
 | [`packaging-archaeologist`](packaging-archaeologist.md) | "which distros can build this, and until when" | a table where every cell cites a fetched source |
