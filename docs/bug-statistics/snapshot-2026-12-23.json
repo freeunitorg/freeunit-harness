@@ -1,16 +1,16 @@
 {
- "taken_at": "2026-12-22T21:14:00Z",
+ "taken_at": "2026-12-23T13:53:02Z",
  "heads": {
   "master": "0ae73b761a21c3f2fb2d778ce8764e4cac8734ae",
   "release_branch": "3f5e1e68aca3fb91a715a660aff1e838eae782d8",
-  "candidate": "15068e592786ddc472c738988d6cf870b9644ab7"
+  "candidate": "86ee9f5b4b5f3a4bb357b5bead3153f338fec61c"
  },
  "candidate": {
   "pr": 1138,
   "draft": true,
   "state": "open",
   "merged": false,
-  "commits": 50
+  "commits": 51
  },
  "checks": {
   "skipped": 5,
@@ -428,7 +428,7 @@
   {
    "number": 1150,
    "state": "open",
-   "title": "fix: twelve bugs in the core, Python and Go for 1.37.4",
+   "title": "fix: eleven bugs in the core, Python and Go for 1.37.4",
    "is_pr": true
   },
   {
@@ -447,6 +447,12 @@
    "number": 1153,
    "state": "open",
    "title": "fix(app): give worker threads a full stack on musl",
+   "is_pr": true
+  },
+  {
+   "number": 1155,
+   "state": "open",
+   "title": "Isolation: fix a crash of main with a rootfs and no CAP_SETUID",
    "is_pr": true
   }
  ],
@@ -1292,7 +1298,7 @@
    "merged": false,
    "base": "master",
    "mergeable_state": "clean",
-   "merge_commit_sha": "b66e4a951284e235025c3b96a9008379269e3c63"
+   "merge_commit_sha": "43b02eca97654e33b64e70754a13a14e3e35dae9"
   },
   "1131": {
    "title": "Isolation: unmount what was mounted behind a link in the rootfs",
@@ -1435,16 +1441,16 @@
    "state": "open",
    "merged": false,
    "base": "master",
-   "mergeable_state": "unstable",
+   "mergeable_state": "clean",
    "merge_commit_sha": "0fbd6a7f0010558ca7d275a14bd1546ba40b806b"
   },
   "1150": {
-   "title": "fix: twelve bugs in the core, Python and Go for 1.37.4",
+   "title": "fix: eleven bugs in the core, Python and Go for 1.37.4",
    "state": "open",
    "merged": false,
    "base": "master",
    "mergeable_state": "clean",
-   "merge_commit_sha": "422db97c0df4b4c2f7e5cda1841e740a23e7d581"
+   "merge_commit_sha": "c55d5bc5cf0281acd5b4e21884e9317a57874e60"
   },
   "1151": {
    "title": "fix: thirteen bugs in the router, Node.js, Java and the configuration for 1.37.4",
@@ -1452,23 +1458,31 @@
    "merged": false,
    "base": "master",
    "mergeable_state": "clean",
-   "merge_commit_sha": "c5e4f7db058a4aab62c030e61ec0bb47e4778f4a"
+   "merge_commit_sha": "16c1bfc7533b540cbf144bc4288906c606274351"
   },
   "1152": {
    "title": "Isolation: make the mounts of a rootfs in a mount namespace",
    "state": "open",
    "merged": false,
    "base": "master",
-   "mergeable_state": "unstable",
-   "merge_commit_sha": "1af35fcf823ccff8897ceacecff200ca3e4822c0"
+   "mergeable_state": "clean",
+   "merge_commit_sha": "8be6d9bf6ce05b8f9b3679fa310e1a77a4e61674"
   },
   "1153": {
    "title": "fix(app): give worker threads a full stack on musl",
    "state": "open",
    "merged": false,
    "base": "master",
-   "mergeable_state": "unstable",
+   "mergeable_state": "clean",
    "merge_commit_sha": "e83c955c954d5e9e0301bcb03a19bdcd0f6e3226"
+  },
+  "1155": {
+   "title": "Isolation: fix a crash of main with a rootfs and no CAP_SETUID",
+   "state": "open",
+   "merged": false,
+   "base": "master",
+   "mergeable_state": "clean",
+   "merge_commit_sha": "734b9199392425960d360302e5751d4745d2bace"
   }
  }
 }
