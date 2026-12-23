@@ -26,7 +26,9 @@ hunters at 80% of it: the rest pays for the proof.
    pull request take only the slices that it touches.
 3. For each slice list the functions around it: `file:lines name` of the functions
    that it calls in other files, and of their callers. Names and lines are enough,
-   without the bodies.
+   without the bodies. When the harness has `tools/unit-callees`, run its `index`
+   once per commit (it needs clang), then `show src/nxt_port.c:600-710` for each
+   slice. Without the tool, collect the list with `grep -n`.
 4. Choose one class per slice, two for a slice full of shared state
    ([classes](references/classes.md)).
 5. The roles named here are in `agents/`. Start one `bug-hunter` per slice and class, with
