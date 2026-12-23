@@ -1,21 +1,20 @@
 {
- "taken_at": "2026-12-22T03:12:25Z",
+ "taken_at": "2026-12-23T13:53:02Z",
  "heads": {
   "master": "0ae73b761a21c3f2fb2d778ce8764e4cac8734ae",
   "release_branch": "3f5e1e68aca3fb91a715a660aff1e838eae782d8",
-  "candidate": "15068e592786ddc472c738988d6cf870b9644ab7"
+  "candidate": "86ee9f5b4b5f3a4bb357b5bead3153f338fec61c"
  },
  "candidate": {
   "pr": 1138,
   "draft": true,
   "state": "open",
   "merged": false,
-  "commits": 50
+  "commits": 51
  },
  "checks": {
-  "pending": 24,
-  "skipped": 4,
-  "success": 53
+  "skipped": 5,
+  "success": 77
  },
  "milestone": [
   {
@@ -241,6 +240,12 @@
    "is_pr": true
   },
   {
+   "number": 1113,
+   "state": "open",
+   "title": "controller: send the whole response",
+   "is_pr": true
+  },
+  {
    "number": 1114,
    "state": "closed",
    "title": "docker: update the NTS PHP 8.6 base to 8.6.1",
@@ -352,6 +357,102 @@
    "number": 1138,
    "state": "open",
    "title": "release: 1.37.4 candidate (backport batch + release prep)",
+   "is_pr": true
+  },
+  {
+   "number": 1139,
+   "state": "open",
+   "title": "Python: ASGI HTTP receive() after and around the end of a response",
+   "is_pr": true
+  },
+  {
+   "number": 1140,
+   "state": "open",
+   "title": "Python: ASGI WebSocket receive() and send() as in 1.37.3",
+   "is_pr": true
+  },
+  {
+   "number": 1141,
+   "state": "open",
+   "title": "fix(port): keep the socket mark count right after a message with no mark",
+   "is_pr": true
+  },
+  {
+   "number": 1142,
+   "state": "open",
+   "title": "fix(libunit): do not count a failed segment against the shm limit",
+   "is_pr": true
+  },
+  {
+   "number": 1143,
+   "state": "open",
+   "title": "fix(router): bound the time that a stopped idle process blocks requests",
+   "is_pr": true
+  },
+  {
+   "number": 1144,
+   "state": "open",
+   "title": "fix(main): exit when a signal meets the start or the exit of a process",
+   "is_pr": true
+  },
+  {
+   "number": 1145,
+   "state": "open",
+   "title": "fix(router): remove the context ports of a freed application from rt->ports",
+   "is_pr": true
+  },
+  {
+   "number": 1146,
+   "state": "open",
+   "title": "fix(main): reset an ignored SIGCHLD at start",
+   "is_pr": true
+  },
+  {
+   "number": 1147,
+   "state": "open",
+   "title": "ci: survive a slow mirror in the dnf jobs",
+   "is_pr": true
+  },
+  {
+   "number": 1148,
+   "state": "open",
+   "title": "fix(main): copy the application name out of the START_PROCESS message",
+   "is_pr": true
+  },
+  {
+   "number": 1149,
+   "state": "open",
+   "title": "fix(libunit): remove the requests of a context that ends from port lists",
+   "is_pr": true
+  },
+  {
+   "number": 1150,
+   "state": "open",
+   "title": "fix: eleven bugs in the core, Python and Go for 1.37.4",
+   "is_pr": true
+  },
+  {
+   "number": 1151,
+   "state": "open",
+   "title": "fix: thirteen bugs in the router, Node.js, Java and the configuration for 1.37.4",
+   "is_pr": true
+  },
+  {
+   "number": 1152,
+   "state": "open",
+   "title": "Isolation: make the mounts of a rootfs in a mount namespace",
+   "is_pr": true
+  },
+  {
+   "number": 1153,
+   "state": "open",
+   "title": "fix(app): give worker threads a full stack on musl",
+   "is_pr": true
+  },
+  {
+   "number": 1155,
+   "state": "open",
+   "title": "Isolation: fix a crash of main with a rootfs and no CAP_SETUID",
    "is_pr": true
   }
  ],
@@ -1103,6 +1204,14 @@
    "mergeable_state": "unknown",
    "merge_commit_sha": "6c4bd867a17bbed689f7508cfa9d49399bd4c261"
   },
+  "1113": {
+   "title": "controller: send the whole response",
+   "state": "open",
+   "merged": false,
+   "base": "master",
+   "mergeable_state": "clean",
+   "merge_commit_sha": "b2557c4fe99197c12ec66801fb1d45ba458f3b83"
+  },
   "1114": {
    "title": "docker: update the NTS PHP 8.6 base to 8.6.1",
    "state": "closed",
@@ -1189,7 +1298,7 @@
    "merged": false,
    "base": "master",
    "mergeable_state": "clean",
-   "merge_commit_sha": "b66e4a951284e235025c3b96a9008379269e3c63"
+   "merge_commit_sha": "43b02eca97654e33b64e70754a13a14e3e35dae9"
   },
   "1131": {
    "title": "Isolation: unmount what was mounted behind a link in the rootfs",
@@ -1197,7 +1306,7 @@
    "merged": false,
    "base": "master",
    "mergeable_state": "clean",
-   "merge_commit_sha": "4ebdc7a4e21d6cafc023f50568bdfdc090fdb82f"
+   "merge_commit_sha": "f5e79533855d86e8b7314cf0691f08af98068a17"
   },
   "1132": {
    "title": "fix(proxy): release the request once when a chunk header fails",
@@ -1237,7 +1346,7 @@
    "merged": false,
    "base": "master",
    "mergeable_state": "clean",
-   "merge_commit_sha": "c46214b1b0fef0fe494cb7cbb27f41879caeb25c"
+   "merge_commit_sha": "869a54787325abf2c379d901e1a80f0220db2e0a"
   },
   "1137": {
    "title": "fix(router): end a configuration apply with the task of the engine",
@@ -1246,6 +1355,134 @@
    "base": "master",
    "mergeable_state": "clean",
    "merge_commit_sha": "eb6f004e172a38f1c92cf63250aeea4fe9a305dc"
+  },
+  "1139": {
+   "title": "Python: ASGI HTTP receive() after and around the end of a response",
+   "state": "open",
+   "merged": false,
+   "base": "master",
+   "mergeable_state": "clean",
+   "merge_commit_sha": "0e6606940cb44d746243fd8e7629663221dbe8f6"
+  },
+  "1140": {
+   "title": "Python: ASGI WebSocket receive() and send() as in 1.37.3",
+   "state": "open",
+   "merged": false,
+   "base": "master",
+   "mergeable_state": "clean",
+   "merge_commit_sha": "3bc2fdc9512506c3aa0485d240b4d0783d0cc20a"
+  },
+  "1141": {
+   "title": "fix(port): keep the socket mark count right after a message with no mark",
+   "state": "open",
+   "merged": false,
+   "base": "master",
+   "mergeable_state": "clean",
+   "merge_commit_sha": "b79e57fc46f7fa914781caf5d0ad38676359de1a"
+  },
+  "1142": {
+   "title": "fix(libunit): do not count a failed segment against the shm limit",
+   "state": "open",
+   "merged": false,
+   "base": "master",
+   "mergeable_state": "clean",
+   "merge_commit_sha": "4bca3c902aaf99eb71027908af37409b8d92e62b"
+  },
+  "1143": {
+   "title": "fix(router): bound the time that a stopped idle process blocks requests",
+   "state": "open",
+   "merged": false,
+   "base": "master",
+   "mergeable_state": "clean",
+   "merge_commit_sha": "fe541f7629189a081526f137647226549038fd18"
+  },
+  "1144": {
+   "title": "fix(main): exit when a signal meets the start or the exit of a process",
+   "state": "open",
+   "merged": false,
+   "base": "master",
+   "mergeable_state": "clean",
+   "merge_commit_sha": "f55c6abda2accc1a5053845b1ee9abd488fa8f3c"
+  },
+  "1145": {
+   "title": "fix(router): remove the context ports of a freed application from rt->ports",
+   "state": "open",
+   "merged": false,
+   "base": "master",
+   "mergeable_state": "clean",
+   "merge_commit_sha": "a92d778f574c73ff9c03518f9211eac0656f7aab"
+  },
+  "1146": {
+   "title": "fix(main): reset an ignored SIGCHLD at start",
+   "state": "open",
+   "merged": false,
+   "base": "master",
+   "mergeable_state": "clean",
+   "merge_commit_sha": "4ca42e224e2f4851a77813cf4b582597550ca175"
+  },
+  "1147": {
+   "title": "ci: survive a slow mirror in the dnf jobs",
+   "state": "open",
+   "merged": false,
+   "base": "master",
+   "mergeable_state": "clean",
+   "merge_commit_sha": "8e5f5e8cb7b6f21168c5df724b288251e46fb086"
+  },
+  "1148": {
+   "title": "fix(main): copy the application name out of the START_PROCESS message",
+   "state": "open",
+   "merged": false,
+   "base": "master",
+   "mergeable_state": "clean",
+   "merge_commit_sha": "a4ad2722bb195fb195440d988a404718b51b9b5a"
+  },
+  "1149": {
+   "title": "fix(libunit): remove the requests of a context that ends from port lists",
+   "state": "open",
+   "merged": false,
+   "base": "master",
+   "mergeable_state": "clean",
+   "merge_commit_sha": "0fbd6a7f0010558ca7d275a14bd1546ba40b806b"
+  },
+  "1150": {
+   "title": "fix: eleven bugs in the core, Python and Go for 1.37.4",
+   "state": "open",
+   "merged": false,
+   "base": "master",
+   "mergeable_state": "clean",
+   "merge_commit_sha": "c55d5bc5cf0281acd5b4e21884e9317a57874e60"
+  },
+  "1151": {
+   "title": "fix: thirteen bugs in the router, Node.js, Java and the configuration for 1.37.4",
+   "state": "open",
+   "merged": false,
+   "base": "master",
+   "mergeable_state": "clean",
+   "merge_commit_sha": "16c1bfc7533b540cbf144bc4288906c606274351"
+  },
+  "1152": {
+   "title": "Isolation: make the mounts of a rootfs in a mount namespace",
+   "state": "open",
+   "merged": false,
+   "base": "master",
+   "mergeable_state": "clean",
+   "merge_commit_sha": "8be6d9bf6ce05b8f9b3679fa310e1a77a4e61674"
+  },
+  "1153": {
+   "title": "fix(app): give worker threads a full stack on musl",
+   "state": "open",
+   "merged": false,
+   "base": "master",
+   "mergeable_state": "clean",
+   "merge_commit_sha": "e83c955c954d5e9e0301bcb03a19bdcd0f6e3226"
+  },
+  "1155": {
+   "title": "Isolation: fix a crash of main with a rootfs and no CAP_SETUID",
+   "state": "open",
+   "merged": false,
+   "base": "master",
+   "mergeable_state": "clean",
+   "merge_commit_sha": "734b9199392425960d360302e5751d4745d2bace"
   }
  }
 }

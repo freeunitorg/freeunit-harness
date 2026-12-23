@@ -356,7 +356,7 @@ cell and compute four statistical layers:
 For 8-cell block runs (`tools/perf-job.sh` -> `tools/perf-compare.py`, and
 `tools/bench-release.sh` -> `tools/bench-crossover.py`), the tools compute all
 statistics automatically using Welch/Student-t 95% confidence intervals across
-normal and swapped blocks and print one of five verdicts:
+normal and swapped blocks and print one of these verdicts:
 
 | Verdict | Meaning |
 |---|---|
@@ -364,6 +364,7 @@ normal and swapped blocks and print one of five verdicts:
 | `NO CLAIM` / `NO DIFFERENCE DETECTED` | The 95% CI crosses `0` or `|delta|` lies within the null band / slot-set bias floor. Report as no measurable difference. |
 | `NOISY` | The A/A null gate band exceeded `NULL_LIMIT_PCT` (default `5.0%`), or normal vs `--swap` runs disagreed beyond the host's resolution floor. Discard the run and fix host isolation before re-measuring. |
 | `INVALID` | A guard failed: at least one cell recorded failed HTTP requests (`bad > 0`), `[alert]` lines in `unit.log` (`alerts > 0`), or zero completed requests (`ok == 0`). |
+| `NO NULL GATE` | `perf-compare.py` has no null band for this metric: the job has no null phase, or its null phase is `INVALID`. No claim. Rerun, or pass `--null-band-from` with a null job of the same box and day. |
 
 ---
 

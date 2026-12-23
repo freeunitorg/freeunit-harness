@@ -28,6 +28,9 @@ git root, so an agent started there gets no harness context.
 a `make validate` target and `tools/validate`, which build, run the C tests and one
 pytest group, and write one JSON verdict.
 
+New to servers? [quests/first-evening](quests/first-evening/README.md) is one evening with
+three small tasks, and it needs only a browser.
+
 ## Layout
 
 | Path | What it is |
@@ -38,6 +41,7 @@ pytest group, and write one JSON verdict.
 | `docs/` | How the server works, and how the harness is run. Index: [docs/README.md](docs/README.md). |
 | `agents/` | Briefs for delegated work, one file per narrow job. Start at [agents/README.md](agents/README.md). |
 | `ci/` | Build environments (`Dockerfile.dev`, `Dockerfile.alpine`) for `make ci-local` and `tools/test-isolated`. |
+| `quests/` | Small guided tasks for newcomers. Start at [quests/first-evening](quests/first-evening/README.md). |
 | `tools/` | Runnable tools. Each script's header comment is its documentation. |
 
 ## Tools
