@@ -37,6 +37,13 @@ In both cases, go to the folder of this evening:
 cd quests/first-evening
 ```
 
+## Warm-up, if you like
+
+The [city map](https://claude.ai/artifact/SsctSW2zTyuQwVaiyrH7az) is a short walk in the browser: the parts of FreeUnit
+are places and residents of a city. You need nothing for it, and you can skip it. The
+walk stops at the 3D map with the same task as quest 1, so if you did it there, start
+here with [quest 2](#quest-2-start-the-server).
+
 ## Quest 1. Follow a request
 
 Open the [3D map of FreeUnit](https://claude.ai/artifact/6439ppbEhypfMdUKHPXBbW) and
