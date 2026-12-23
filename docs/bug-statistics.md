@@ -24,8 +24,8 @@ D=docs/bug-statistics
 tools/bug-stats.py build -c $D/config.json -i $D/snapshot-2026-12-23.json -o /tmp/bug-tables
 ```
 
-It prints 649 defects, 30 of them since 1 December 2026, 30 on the release
-candidate and 44 in open pull requests.
+It prints 701 defects, 82 of them since 1 December 2026, all 82 on the release
+candidate and none in open pull requests.
 
 To take a new snapshot you also need `gh` with a login and a full clone of the
 server. `fetch` adds objects to that clone and changes no branch:
@@ -71,7 +71,7 @@ when the commit reached master. The author date can be much older.
 | last commit of November 2026 | `f87172a9` | 2026-11-28 |
 | first commit of December 2026 | `e3755a5a` | 2026-12-13 |
 | first bug fix of December 2026 | `b4b1bc8a` | 2026-12-17 |
-| last commit in the snapshot | `0ae73b76` | 2026-12-20 |
+| last commit in the snapshot | `93afde8f` | 2026-12-23 |
 
 No commit reached master between the first two, so the months before April 2026
 are empty because of the pause, not because of missing labels. Check it:
@@ -224,11 +224,16 @@ labels were recovered from the log of that session.
 - A model labelled the earlier history, and nobody checked all of it. Whether a
   commit is a bug fix repeats well. The class is less certain, see "The earlier
   history".
-- The December labels were made by Claude from commit messages and pull requests.
-  A second model, Gemini Decision 2, then labelled the 61 commits with the
+- The labels of the first 61 commits of December, up to `0ae73b76`, were made by
+  Claude from commit messages and pull requests. A second model, Gemini Decision 2, then labelled them with the
   definitions on this page. It found the same 30 bugs and one more (`b9a6ea0c`, a
   correction inside the same pull request). It gave the same class for 26 of the 30
   and the same component for 27. One label was corrected after that: `2c3c9b6d` is
   a leak. This shows that two readers agree on the text, not that each bug is real.
+- The labels of the next 76 commits, `0d16765c` to `93afde8f`, were made by Claude
+  Opus from the messages and then checked by the same model against the diffs,
+  which were cut when long. No second model has read them yet. 52 are bug fixes.
+  The most doubtful one is `7ac52943`: it is `internal`, because its pull request
+  counts it as a part of the fix `d119246e`.
 - The number of fixes shows how much was found and fixed. It does not show how
   many bugs the code has: a month with a bug hunt has more.
