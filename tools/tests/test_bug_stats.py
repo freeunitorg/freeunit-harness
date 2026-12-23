@@ -20,7 +20,7 @@ class BugStatsTest(unittest.TestCase):
     def build(self, out="out"):
         return subprocess.run(
             [sys.executable, BUG_STATS, "build", "-c", os.path.join(self.data, "config.json"),
-             "-i", os.path.join(self.data, "snapshot-2026-12-22.json"),
+             "-i", os.path.join(self.data, "snapshot-2026-12-23.json"),
              "-o", os.path.join(self.root, out)],
             capture_output=True, text=True, timeout=20, stdin=subprocess.DEVNULL)
 
@@ -61,7 +61,7 @@ class BugStatsTest(unittest.TestCase):
         self.assertIn("commit 6c4bd867", r.stderr)
 
     def test_open_bugs_must_be_a_number(self):
-        self.edit("pr-labels.csv", ",several,several,not stated,,12\n", ",several,several,not stated,,many\n")
+        self.edit("pr-labels.csv", ",several,several,not stated,,11\n", ",several,several,not stated,,many\n")
         r = self.build()
         self.assertEqual(r.returncode, 1)
         self.assertIn('PR 1150: open_bugs "many"', r.stderr)

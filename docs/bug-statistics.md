@@ -21,7 +21,7 @@ This needs only Python:
 
 ```bash
 D=docs/bug-statistics
-tools/bug-stats.py build -c $D/config.json -i $D/snapshot-2026-12-22.json -o /tmp/bug-tables
+tools/bug-stats.py build -c $D/config.json -i $D/snapshot-2026-12-23.json -o /tmp/bug-tables
 ```
 
 It prints 649 defects, 30 of them since 1 December 2026, 30 on the release
@@ -132,7 +132,7 @@ counts once, under the component that had the defect. In `pr-labels.csv`,
 | `labelling-rules.md` | the instruction for a person or a model that labels commits |
 | `reference-48.csv` | 48 commits labelled from their diffs by Claude Opus, to test a classifier |
 | `reference-48-second.csv` | the same commits, labelled from their diffs by a group of Claude Haiku agents |
-| `snapshot-2026-12-22.json` | what `fetch` saw on 22 December 2026 |
+| `snapshot-2026-12-23.json` | what `fetch` saw on 23 December 2026 |
 
 ## The earlier history
 

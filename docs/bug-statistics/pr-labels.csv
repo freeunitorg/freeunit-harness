@@ -58,7 +58,8 @@ pr,title,kind,component,class,found,other_way,open_bugs
 1147,Survive a slow mirror in the dnf jobs,ci,,,,,
 1148,Copy the application name out of the START_PROCESS message,bug,process,lifetime,not stated,,
 1149,Remove the requests of an ending context from port lists,bug,libunit,lifetime,not stated,,
-1150,"Twelve bugs in the core, Python and Go",bug,several,several,not stated,,12
+1150,"Eleven bugs in the core, Python and Go",bug,several,several,not stated,,11
 1151,"Thirteen bugs in the router, Node.js, Java and the configuration",bug,several,several,not stated,,13
 1152,Isolation: rootfs mounts in a mount namespace (instead of 1131),bug,process,logic,not stated,,
 1153,"Give worker threads a full stack on musl (Java, Python, Perl)",bug,lang-module,config,not stated,,
+1155,Isolation: survive a rootfs without CAP_SETUID,bug,process,errorpath,not stated,,
