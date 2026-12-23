@@ -1,0 +1,582 @@
+#!/usr/bin/env python3
+# unit-callees: the functions around a slice of the FreeUnit C code.
+#
+#   unit-callees index --src src [--ref REF]     build the index (about 10 s)
+#   unit-callees show src/nxt_port.c:600-710     callees and callers of a range
+#   unit-callees show nxt_port_new_port_handler  the same for one function
+#
+# WHY
+#
+# A reviewer or a bug-hunting agent that reads one slice of a file does not see
+# a cause that lies in a function of another file. This tool prints the names
+# and places of the functions around the slice, one per line, to paste into the
+# brief of the reviewer. tools/unit-registry reads the source text and answers
+# "who calls this" for direct calls. This tool reads what clang compiled, so it
+# also follows a call through a struct field (`port->handler(...)`, a state
+# table) and says what a function may return.
+#
+# HOW
+#
+# `index` never touches the source tree: it makes a shared clone of the commit
+# in a temporary directory, runs ./configure there with clang, and compiles
+# each file of `make -n` to LLVM IR with -O0 -g. It reads commits only, so
+# uncommitted changes are not in the index (it says so).
+#
+# A pointer call lists every function that the code stores in the same field of
+# the same struct type. A field with more than --max-candidates functions is
+# not listed, and `show` counts the calls that it could not follow.
+#
+# WHAT IT DOES NOT SEE
+#
+#   Only what this configuration compiles: no language modules, no code under
+#   an #if of another platform. A pointer call can list too many functions, and
+#   too few when a table has a union inside or a pointer passes through a
+#   function parameter. "may return -1" and "may return NULL" mean that some
+#   path returns it, not that the caller can reach that path; other error codes
+#   are not reported. Nothing here says which thread runs a function or who
+#   frees an object: read the code for that.
+
+import argparse
+import json
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DEFAULT_SRC = os.environ.get("UNIT_SRC", os.path.join(ROOT, "src"))
+DEFAULT_OUT = os.environ.get(
+    "UNIT_CALLEES", os.path.join(ROOT, "run", "callees", "index.json"))
+VERSION = 1
+
+# Outside functions that return NULL when there is no memory.
+ALLOCATORS = {"call:malloc", "call:calloc", "call:realloc", "call:strdup"}
+
+# The log handler is called through a pointer in nearly every function.
+SKIP_FIELDS = {"%struct.nxt_log_s"}
+
+GEP = re.compile(r"(%[\w.]+) = getelementptr (?:inbounds |nuw |nusw )*"
+                 r"(%[\w.]+|\[\d+ x ptr\]|ptr), ptr (%[\w.]+|@[\w.$]+)"
+                 r"(?:, i\d+ (\S+?))?(?:, i\d+ (\S+?))?(?:,|$)")
+LOAD = re.compile(r"(%[\w.]+) = load (?:volatile )?(\S+), ptr (%[\w.]+)")
+STORE = re.compile(r"store (?:volatile )?(ptr|i64|i32) (\S+), ptr (%[\w.]+|@[\w.$]+)")
+CAST = re.compile(r"(%[\w.]+) = (?:sext|trunc|zext|bitcast) \S+ (%[\w.]+) to")
+CALL = re.compile(r"(?:(%[\w.]+) = )?(?:tail |notail |musttail )?call (.*)$")
+TARGET = re.compile(r"(@[\w.$]+|%[\w.]+)\(")
+RET = re.compile(r"ret (?:ptr|i64|i32) (\S+?)(?:,|$)")
+DEFINE = re.compile(r"define ([^@]*)@([\w.$]+)\(.*!dbg (!\d+) \{$")
+
+# Nearly every function calls these, and no caller can act on their failure.
+QUIET = {"nxt_thread_mutex_lock", "nxt_thread_mutex_unlock"}
+
+
+class Error(Exception):
+    pass
+
+
+def run(cmd, cwd, env=None):
+    p = subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True)
+    if p.returncode != 0:
+        tail = (p.stdout + p.stderr).strip()[-800:]
+        raise Error("%s failed:\n%s" % (" ".join(cmd[:4]), tail))
+    return p.stdout
+
+
+# ---- compile ----------------------------------------------------------------
+
+def compile_commands(tree, cc):
+    """(source, argv without the output) of each C file of `make -n`."""
+    text = run(["make", "-n"], tree).replace("\\\n", " ")
+    out = []
+    for line in text.splitlines():
+        if " -c " not in line or not line.lstrip().startswith(cc):
+            continue
+        argv = shlex.split(line)
+        src = [a for a in argv if a.endswith(".c")]
+        if len(src) != 1:
+            continue
+        keep, skip = [], False
+        for a in argv:
+            if skip:
+                skip = False
+            elif a in ("-o", "-MF", "-MT", "-MQ"):
+                skip = True
+            elif not re.match(r"-(O.?|M\w*|c|Werror.*|g\d?)$", a):
+                keep.append(a)
+        out.append((src[0], keep))
+    return out
+
+
+def compile_ir(tree, cc, irdir, jobs):
+    commands = compile_commands(tree, cc)
+    if not commands:
+        raise Error("`make -n` shows no compile command that starts with " + cc)
+
+    def one(item):
+        n, (src, argv) = item
+        out = os.path.join(irdir, "%04d.ll" % n)
+        run(argv + ["-w", "-O0", "-g", "-S", "-emit-llvm", "-o", out], tree)
+        return src, out
+
+    with ThreadPoolExecutor(jobs) as pool:
+        return list(pool.map(one, enumerate(commands)))
+
+
+# ---- read the IR ------------------------------------------------------------
+
+def split(text):
+    """Split at the commas that are outside every bracket and string."""
+    out, depth, start, quoted = [], 0, 0, False
+    for i, ch in enumerate(text):
+        if ch == '"':
+            quoted = not quoted
+        elif quoted:
+            continue
+        elif ch in "{[(<":
+            depth += 1
+        elif ch in "}])>":
+            depth -= 1
+        elif ch == "," and depth == 0:
+            out.append(text[start:i].strip())
+            start = i + 1
+    out.append(text[start:].strip())
+    return out
+
+
+def typed_aggregate(text):
+    """`TYPE {...}` or `TYPE [...]` as (type, inside), else None."""
+    if text[:1] == "%":
+        kind, _, rest = text.partition(" ")
+    elif text[:1] in ("[", "{", "<"):
+        depth = 0
+        for i, ch in enumerate(text):
+            depth += (ch in "{[<") - (ch in "}]>")
+            if depth == 0:
+                break
+        kind, rest = text[:i + 1], text[i + 1:]
+    else:
+        return None
+    rest = rest.strip()
+    if rest[:2] == "<{":
+        rest = rest[1:-1]
+    return (kind, rest[1:-1]) if rest[:1] in ("{", "[") else None
+
+
+def field_key(kind, index):
+    """The key of a struct field, or None where the type has no own name."""
+    if not kind.startswith("%") or re.match(r"%(struct|union)\.anon\b", kind):
+        return None
+    return "%s#%s" % (kind, index)
+
+
+class Module:
+    def __init__(self, path):
+        with open(path, encoding="utf-8", errors="replace") as f:
+            self.lines = f.read().split("\n")
+        self.subprogram, self.files, loc = {}, {}, {}
+        self.source = ""
+        for line in self.lines:
+            if line.startswith("!"):
+                m = re.match(r"(!\d+) = (?:distinct )?!DILocation\(line: (\d+)"
+                             r"(?:.*inlinedAt: (!\d+))?", line)
+                if m:
+                    loc[m[1]] = (int(m[2]), m[3])
+                    continue
+                m = re.match(r"(!\d+) = distinct !DISubprogram\(.*?"
+                             r"file: (!\d+), line: (\d+)", line)
+                if m:
+                    self.subprogram[m[1]] = (m[2], int(m[3]))
+                    continue
+                m = re.match(r'(!\d+) = !DIFile\(filename: "([^"]+)"', line)
+                if m:
+                    self.files[m[1]] = os.path.normpath(m[2])
+            elif line.startswith("source_filename"):
+                self.source = os.path.normpath(line.split('"')[1])
+
+        def outer(ref):
+            # Code of an always_inline function belongs to the call site.
+            while loc[ref][1] in loc:
+                ref = loc[ref][1]
+            return loc[ref][0]
+
+        self.line_of = {ref: outer(ref) for ref in loc}
+        self.local = {}
+        self.defs = []
+        self._definitions()
+
+    def _definitions(self):
+        body, head = None, None
+        for line in self.lines:
+            if line.startswith("define "):
+                head = DEFINE.match(line)
+                if not head:
+                    raise Error("cannot read a definition of %s: %s"
+                                % (self.source, line[:120]))
+                body = []
+            elif line == "}" and body is not None:
+                linkage, name, meta = head[1], head[2], head[3]
+                file_ref, start = self.subprogram[meta]
+                path = self.files[file_ref]
+                static = "internal" in linkage.split()
+                key = "%s:%s" % (path, name) if static else name
+                self.local[name] = key
+                self.defs.append((key, name, path, start, linkage.split()[-1], body))
+                body = None
+            elif body is not None:
+                body.append(line.strip())
+
+
+class Facts:
+    def __init__(self, paths):
+        self.modules = [Module(p) for p in paths]
+        self.funcs = {}
+        self.fields = defaultdict(set)
+        self.public = {name: key for m in self.modules
+                       for name, key in m.local.items() if key == name}
+        self.known = {d[0] for m in self.modules for d in m.defs}
+        for m in self.modules:
+            for line in m.lines:
+                if line.startswith("@") and "ptr @" in line and ' c"' not in line:
+                    self._global(m, line)
+        for m in self.modules:
+            for d in m.defs:
+                if d[0] not in self.funcs:
+                    self.funcs[d[0]] = self._function(m, *d)
+
+    def key(self, module, name):
+        return module.local.get(name) or self.public.get(name) or name
+
+    def _global(self, module, line):
+        m = re.search(r" (?:constant|global) (.*)$", line)
+        if m:
+            self._initializer(module, split(m[1])[0], None)
+
+    def _initializer(self, module, text, field):
+        found = typed_aggregate(text)
+        if found:
+            kind, inside = found
+            for i, item in enumerate(split(inside)):
+                # An array of pointers inside a struct keeps the struct's field.
+                own = field if kind[0] == "[" else field_key(kind, i)
+                self._initializer(module, item, own)
+            return
+        m = re.match(r"ptr @([\w.$]+)$", text)
+        if m and field:
+            key = self.key(module, m[1])
+            if key in self.known:
+                self.fields[field].add(key)
+
+    def _function(self, module, key, name, path, start, ret, body):
+        calls, pointers, passed = [], [], []
+        origin = {}                 # register -> field key that it points to
+        slots = defaultdict(set)    # local variable -> fields loaded into it
+        loaded = {}                 # register -> fields whose value it holds
+        stored, copies, returned = defaultdict(list), {}, []
+        line = end = start
+
+        def values(place):
+            return {origin[place]} if place in origin else set(slots[place])
+
+        for text in body:
+            m = re.search(r"!dbg (!\d+)", text)
+            if m and m[1] in module.line_of:
+                line = module.line_of[m[1]]
+                end = max(end, line)
+            m = GEP.match(text)
+            if m:
+                if m[2].startswith("%"):
+                    own = field_key(m[2], m[5]) if m[5] else None
+                else:
+                    own = origin.get(m[3])      # an element of an array field
+                if own:
+                    origin[m[1]] = own
+                continue
+            m = LOAD.match(text)
+            if m:
+                copies[m[1]] = ("slot", m[3])
+                if m[2] == "ptr":
+                    loaded[m[1]] = values(m[3])
+                continue
+            m = STORE.match(text)
+            if m:
+                stored[m[3]].append(m[2])
+                if m[2].startswith("@"):
+                    target = self.key(module, m[2][1:])
+                    if target in self.known:
+                        if m[3] in origin:
+                            self.fields[origin[m[3]]].add(target)
+                        else:
+                            slots[m[3]].add("=" + target)
+                elif m[3] in origin:
+                    # A local that holds functions goes into a field.
+                    for v in loaded.get(m[2], ()):
+                        if v[0] == "=":
+                            self.fields[origin[m[3]]].add(v[1:])
+                else:
+                    slots[m[3]] |= loaded.get(m[2], set())
+                continue
+            m = CAST.match(text)
+            if m:
+                copies[m[1]] = ("value", m[2])
+                continue
+            m = RET.match(text)
+            if m:
+                returned.append(m[1])
+                continue
+            m = CALL.match(text)
+            if not m or " asm " in " " + m[2]:
+                continue
+            target = TARGET.search(m[2])
+            if not target:
+                continue
+            args = m[2][target.end():]
+            if target[1][0] == "@":
+                callee = self.key(module, target[1][1:])
+                if callee.startswith("llvm."):
+                    continue
+                if m[1]:
+                    copies[m[1]] = ("call", callee)
+                if callee in self.known:
+                    calls.append([callee, line])
+                for a in re.findall(r"ptr (?:noundef |nonnull )*@([\w.$]+)", args):
+                    a = self.key(module, a)
+                    if a in self.known:
+                        passed.append([a, line, callee.split(":")[-1]])
+            else:
+                pointers.append([line, sorted(loaded.get(target[1], ()))])
+
+        return {"name": name, "file": path, "line": start, "end": end,
+                "ret": ret, "calls": calls, "pointers": pointers,
+                "passed": passed,
+                "returns": self._returns(returned, stored, copies)}
+
+    @staticmethod
+    def _returns(todo, stored, copies):
+        """Constants and `call:NAME` that reach a return through locals."""
+        todo, seen, out = list(todo), set(), set()
+        while todo:
+            v = todo.pop()
+            if v in seen:
+                continue
+            seen.add(v)
+            if v[0] != "%":
+                out.add(v)
+            elif v in copies:
+                how, what = copies[v]
+                if how == "slot":
+                    todo += stored.get(what, [])
+                elif how == "value":
+                    todo.append(what)
+                else:
+                    out.add("call:" + what)
+        return sorted(out)
+
+
+def can_fail(funcs):
+    """Functions with a path that returns NULL (a pointer) or -1."""
+    fail, users = set(), defaultdict(set)
+    for key, f in funcs.items():
+        for r in f["returns"]:
+            if r.startswith("call:"):
+                users[r[5:]].add(key)
+    todo = [k for k, f in funcs.items()
+            if ("null" if f["ret"] == "ptr" else "-1") in f["returns"]
+            or (f["ret"] == "ptr" and ALLOCATORS & set(f["returns"]))]
+    while todo:
+        key = todo.pop()
+        if key not in fail:
+            fail.add(key)
+            todo += [u for u in users[key]
+                     if (funcs[u]["ret"] == "ptr") == (funcs[key]["ret"] == "ptr")]
+    return fail
+
+
+# ---- commands ---------------------------------------------------------------
+
+def cmd_index(args):
+    cc = args.cc
+    if not shutil.which(cc):
+        raise Error("%s is not on PATH; the index needs clang" % cc)
+    src = os.path.abspath(args.src)
+    sha = run(["git", "rev-parse", "--verify", args.ref + "^{commit}"], src).strip()
+    if args.ref == "HEAD" and run(
+            ["git", "status", "--porcelain", "--untracked-files=no"], src):
+        print("note: %s has uncommitted changes; they are not in the index"
+              % args.src, file=sys.stderr)
+    with tempfile.TemporaryDirectory(prefix="unit-callees-") as tmp:
+        tree, irdir = os.path.join(tmp, "src"), os.path.join(tmp, "ir")
+        os.mkdir(irdir)
+        run(["git", "clone", "-q", "--shared", "--no-checkout", src, tree], tmp)
+        run(["git", "checkout", "-q", sha], tree)
+        run(["./configure"] + shlex.split(args.configure), tree,
+            dict(os.environ, CC=cc))
+        # configure leaves the version header to make.
+        if "build/include/nxt_version.h" in run(["make", "-n"], tree):
+            run(["make", "build/include/nxt_version.h"], tree)
+        units = compile_ir(tree, cc, irdir, args.jobs)
+        facts = Facts([path for _, path in units])
+    if not facts.funcs:
+        raise Error("no function found; the index is not written")
+    data = {"version": VERSION, "sha": sha, "configure": args.configure,
+            "files": len(units), "funcs": facts.funcs,
+            "fields": {k: sorted(v) for k, v in sorted(facts.fields.items())}}
+    os.makedirs(os.path.dirname(os.path.abspath(args.index)), exist_ok=True)
+    tmp_out = args.index + ".tmp"
+    with open(tmp_out, "w", encoding="utf-8") as f:
+        json.dump(data, f)
+    os.replace(tmp_out, args.index)
+    print("indexed %s: %d files, %d functions -> %s"
+          % (sha[:12], len(units), len(facts.funcs), args.index))
+    return 0
+
+
+def load(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except FileNotFoundError:
+        raise Error("no index at %s; run `unit-callees index` first" % path)
+    if data.get("version") != VERSION:
+        raise Error("the index at %s is of another version; build it again" % path)
+    return data
+
+
+def select(funcs, what):
+    m = re.match(r"(.+\.[ch])(?::(\d+)-(\d+))?$", what)
+    if m:
+        first, last = int(m[2] or 1), int(m[3] or 10 ** 9)
+        path = os.path.normpath(m[1])
+        own = {k for k, f in funcs.items() if f["file"] == path
+               and f["line"] <= last and f["end"] >= first}
+    else:
+        own = {k for k, f in funcs.items() if f["name"] == what}
+    if not own:
+        raise Error("no function in the index matches " + what)
+    return own
+
+
+class Graph:
+    def __init__(self, data, limit):
+        self.funcs, self.fields, self.limit = data["funcs"], data["fields"], limit
+        self.lost = defaultdict(list)
+        self.out = {k: self._edges(k, f) for k, f in self.funcs.items()}
+        self.into = defaultdict(list)
+        for key, edges in self.out.items():
+            for target, line, how in edges:
+                self.into[target].append((key, line, how))
+
+    def _edges(self, key, f):
+        edges = [(c, line, "") for c, line in f["calls"]]
+        edges += [(c, line, "passed to " + to) for c, line, to in f["passed"]]
+        for line, sources in f["pointers"]:
+            if any(s.split("#")[0] in SKIP_FIELDS for s in sources):
+                continue
+            found = set()
+            for s in sources:
+                found |= {s[1:]} if s[0] == "=" else set(self.fields.get(s, ()))
+            if 0 < len(found) <= self.limit:
+                edges += [(c, line, "pointer, 1 of %d" % len(found))
+                          for c in sorted(found)]
+            else:
+                self.lost[key].append((line, len(found)))
+        return edges
+
+
+def walk(graph, edges, own, depth):
+    """{function: (depth, neighbour, line, how)}, the nearest edge first."""
+    found, current = {}, own
+    for d in range(1, depth + 1):
+        new = {}
+        for key in sorted(current):
+            # A direct call says more than a pointer to the same function.
+            for other, line, how in sorted(edges.get(key, ()), key=lambda e: (e[2], e[1])):
+                if other not in own and other not in found and other not in new:
+                    new[other] = (d, key, line, how)
+        found.update(new)
+        current = set(new)
+    return found
+
+
+def notes(funcs, fail, key):
+    f = funcs[key]
+    if key in fail:
+        return "may return " + ("NULL" if f["ret"] == "ptr" else "-1")
+    if f["ret"] == "void":
+        hidden = sorted({funcs[c]["name"] for c, _ in f["calls"]
+                         if c in fail and funcs[c]["ret"] != "ptr"
+                         and funcs[c]["name"] not in QUIET})
+        if hidden:
+            more = ", ..." if len(hidden) > 3 else ""
+            return "returns nothing; may fail inside: " + ", ".join(hidden[:3]) + more
+    return ""
+
+
+def cmd_show(args):
+    data = load(args.index)
+    funcs = data["funcs"]
+    own = select(funcs, args.what)
+    graph, fail = Graph(data, args.max_candidates), can_fail(funcs)
+    print("# %s at %s: %d function(s)" % (args.what, data["sha"][:12], len(own)))
+
+    def block(title, edges, depth, callers):
+        found = walk(graph, edges, own, depth)
+        print("\n%s (%d)" % (title, len(found)))
+        order = sorted(found.items(), key=lambda i: (
+            i[1][0], funcs[i[0]]["file"], funcs[i[0]]["line"]))
+        for key, (d, other, line, how) in order:
+            f, g = funcs[key], funcs[other]
+            edge = ("calls %s at line %d" if callers else "from %s:%d") % (g["name"], line)
+            extra = [x for x in (how, "" if callers else notes(funcs, fail, key)) if x]
+            print("  %d  %s  %s:%d-%d  %s%s" % (
+                d, f["name"], f["file"], f["line"], f["end"], edge,
+                "  [%s]" % "; ".join(extra) if extra else ""))
+
+    if args.only != "callers":
+        block("callees", graph.out, args.depth, False)
+    if args.only != "callees":
+        block("callers", graph.into, 1, True)
+    lost = [(funcs[k]["name"], line, n) for k in sorted(own) for line, n in graph.lost[k]]
+    if lost and args.only != "callers":
+        print("\npointer calls of the slice that are not followed (%d)" % len(lost))
+        for name, line, n in lost:
+            print("  %s:%d  %s" % (name, line, "%d candidates" % n if n else "target unknown"))
+    return 0
+
+
+def main(argv):
+    p = argparse.ArgumentParser(
+        prog="unit-callees",
+        description="The functions around a slice of the FreeUnit C code.")
+    p.add_argument("--index", default=DEFAULT_OUT,
+                   help="index file (default: $UNIT_CALLEES or run/callees/index.json)")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    q = sub.add_parser("index", help="build the index of a commit")
+    q.add_argument("--src", default=DEFAULT_SRC,
+                   help="FreeUnit git checkout, only read (default: $UNIT_SRC)")
+    q.add_argument("--ref", default="HEAD", help="commit to index (default: HEAD)")
+    q.add_argument("--configure", default="--openssl",
+                   help="options of ./configure (default: %(default)s)")
+    q.add_argument("--cc", default="clang", help="the clang to use")
+    q.add_argument("--jobs", type=int, default=os.cpu_count() or 1)
+    q = sub.add_parser("show", help="callees and callers of a slice")
+    q.add_argument("what", help="FILE, FILE:FIRST-LAST or a function name")
+    q.add_argument("--depth", type=int, default=2,
+                   help="depth of the callees (default: 2); callers are direct")
+    q.add_argument("--only", choices=("callees", "callers"))
+    q.add_argument("--max-candidates", type=int, default=8,
+                   help="do not follow a pointer with more targets (default: 8)")
+    args = p.parse_args(argv)
+    try:
+        return {"index": cmd_index, "show": cmd_show}[args.cmd](args)
+    except Error as e:
+        print("unit-callees: %s" % e, file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
