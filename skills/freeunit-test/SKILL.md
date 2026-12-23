@@ -27,6 +27,9 @@ tools/test-part -s src test_static.py::test_static_index --repeat 20    # is it 
 
 `--ref` builds the commit in `run/test-part/src` and leaves your checkout alone. The
 result line starts with `PARTIAL`: it is never the check before a merge or a release.
+Exit code 4 means that what ran was green, but a module the tests need was not built:
+the line names it and the reason. On Alpine, PHP needs
+`--module-configure "php --config=php-config85 --lib-path=/usr/lib/php85"`.
 
 Directly: `cd src && python3 -m pytest --print-log test`, and `./build/tests`
 for the C suite (needs `./configure --tests`, see the

@@ -30,6 +30,10 @@ WHAT IS TESTED
   --repeat N      N runs of each build, in turn (A B A B). Default 1.
   --configure S   core ./configure options (default "--openssl --zlib"). --otel
                   is added when a selected file is test_otel*.
+  --module-configure "M ARGS"
+                  other ./configure arguments for module M (repeatable). Alpine
+                  has the PHP embed library in a directory of its own:
+                  "php --config=php-config85 --lib-path=/usr/lib/php85"
   --pytest S      more pytest arguments, for example --pytest=--restart, which
                   test_graceful_reload.py needs
   --jobs N        make -j (default: the number of cores)
@@ -43,9 +47,11 @@ BUILDS AND CACHES
   used when it is on PATH; its size limit is yours to set (CCACHE_MAXSIZE).
   The finished build/ goes to run/test-part/builds/<commit>-<options>, and the
   newest 4 are kept. Only the modules that the selected tests need are built,
-  from this list: python php perl ruby. The tests of any other module, and of
-  one that this host has no headers for, are skipped, and the result line names
-  the module.
+  from this list: python php perl ruby. Any other module, one that ./configure
+  refuses on this host, and ruby without the rack gem are not built: pytest
+  skips their tests, the result line names the module and the reason, and the
+  exit code is 4. Such a build is not reused, so that an installed package
+  counts at the next run.
 
 RESULT
   stdout ends with one line per run of the tool:
@@ -56,6 +62,8 @@ RESULT
        1  a test failed on A (what B did does not change the exit code)
        2  usage or build error
        3  no answer: nothing ran, everything was skipped, or pytest broke
+       4  incomplete: what ran on A was green, but a module that the selected
+          tests need was not built, or every test of a selected file was skipped
 
 The C tests (build/tests) take seconds and have no filter: run them whole.
 """
@@ -66,12 +74,12 @@ import xml.etree.ElementTree as ET
 HARNESS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 KEEP_BUILDS = 4
 
-# module name in the suite -> (arguments of ./configure, make target)
+# module name in the suite -> arguments of ./configure, see --module-configure
 BUILDABLE = {
-    "python": ("python --config=python3-config", "python3"),
-    "php": ("php", "php"),
-    "perl": ("perl", "perl"),
-    "ruby": ("ruby", "ruby"),
+    "python": "python --config=python3-config",
+    "php": "php",
+    "perl": "perl",
+    "ruby": "ruby",
 }
 # Prerequisites that are options of the core, not language modules.
 CORE_FEATURES = {"openssl", "regex", "njs"}
@@ -227,17 +235,25 @@ def build_lock(work):
         yield
 
 
+def has_rack(configure):
+    """src/ruby/nxt_ruby.c requires rack at run time: without it the module builds and every request gets 503."""
+    ruby = next((a[7:] for a in shlex.split(configure) if a.startswith("--ruby=")), "ruby")
+    try:
+        return subprocess.run([ruby, "-e", 'require "rack"'], capture_output=True).returncode == 0
+    except OSError:
+        return True     # no interpreter: ./configure will say so
+
+
 def build(repo, sha, core, modules, jobs, work, log):
-    """Build a commit in the one build directory.
+    """Build a commit in the one build directory. modules: {name: arguments of ./configure}.
 
     Returns the stored build, and the modules that this host cannot configure."""
-    key = hashlib.sha256(json.dumps([core, sorted(modules)]).encode()).hexdigest()[:8]
+    key = hashlib.sha256(json.dumps([core, sorted(modules.values())]).encode()).hexdigest()[:8]
     store = os.path.join(work, "builds", f"{sha[:12]}-{key}")
-    if os.path.isfile(os.path.join(store, "missing")):
+    if os.path.isdir(store):
         os.utime(store)
         print(f"==> {sha[:7]}: reusing its stored build", file=sys.stderr)
-        with open(os.path.join(store, "missing")) as f:
-            return store, set(f.read().split())
+        return store, set()
 
     src = os.path.join(work, "src")
     if not os.path.isdir(os.path.join(src, ".git")):
@@ -267,22 +283,21 @@ def build(repo, sha, core, modules, jobs, work, log):
         step("./configure", *cc, *shlex.split(core))
         step("make", f"-j{jobs}")
         for m in sorted(modules):
-            conf, target = BUILDABLE[m]
             # No headers for it on this host: its tests are skipped. A module
-            # that configures and then does not compile is an error.
-            if step("./configure", *conf.split(), may_fail=True):
-                step("make", f"-j{jobs}", target)
+            # that configures and then does not compile is an error. Its make
+            # target depends on the arguments, but "all" always includes it.
+            if step("./configure", *shlex.split(modules[m]), may_fail=True):
+                step("make", f"-j{jobs}")
             else:
                 missing.add(m)
     print(f"==> {sha[:7]}: built in {time.time() - t0:.0f} s"
-          f" (modules: {' '.join(sorted(modules - missing)) or 'none'})", file=sys.stderr)
+          f" (modules: {' '.join(sorted(set(modules) - missing)) or 'none'})", file=sys.stderr)
 
+    if missing:
+        store += f"-{os.getpid()}"      # a name that no later run looks for
     part = store + ".part"
     shutil.rmtree(part, ignore_errors=True)
     shutil.copytree(os.path.join(src, "build"), os.path.join(part, "build"), symlinks=True)
-    with open(os.path.join(part, "missing"), "w") as f:
-        f.write(" ".join(sorted(missing)))
-    shutil.rmtree(store, ignore_errors=True)
     os.rename(part, store)
     return store, missing
 
@@ -355,6 +370,14 @@ class Target:
     def ran(self):
         return any(s != "skip" for r in self.runs if r for s in r.values())
 
+    def skipped_files(self):
+        """Files of which not one test ran."""
+        states = collections.defaultdict(set)
+        for r in self.runs:
+            for t, s in (r or {}).items():
+                states[t.partition("::")[0] + ".py"].add(s)
+        return {f for f, s in states.items() if s == {"skip"}}
+
     def verdict(self):
         n = len(self.runs)
         if self.broken():
@@ -388,6 +411,7 @@ def parse(argv):
         p.add_argument(flag, help=argparse.SUPPRESS)
     p.add_argument("--module", action="append", default=[], help=argparse.SUPPRESS)
     p.add_argument("--configure", default="--openssl --zlib", help=argparse.SUPPRESS)
+    p.add_argument("--module-configure", action="append", default=[], help=argparse.SUPPRESS)
     p.add_argument("--pytest", default="", help=argparse.SUPPRESS)
     p.add_argument("--repeat", type=int, default=1, help=argparse.SUPPRESS)
     p.add_argument("--jobs", type=int, default=os.cpu_count(), help=argparse.SUPPRESS)
@@ -397,6 +421,9 @@ def parse(argv):
         p.error("--repeat needs 1 or more")
     if not (args.names or args.module or args.changed or args.expr):
         p.error("select something: a NAME, --module, --changed or -k")
+    args.module_configure = {**BUILDABLE, **{(c.split() or [""])[0]: c for c in args.module_configure}}
+    if set(args.module_configure) != set(BUILDABLE):
+        p.error(f"--module-configure starts with one of: {' '.join(BUILDABLE)}")
     return args
 
 
@@ -446,7 +473,6 @@ def run(args, session, work):
         print("PARTIAL no pytest file covers this change; nothing ran | not a release check")
         return 3
     needed = set().union(*(suite.modules[f] for f in touched)) - CORE_FEATURES
-    modules = needed & set(BUILDABLE)
     if args.list:
         print("\n".join(sorted(files) + nodes))
         print(f"{len(touched)} of {len(suite.modules)} test files | modules: {' '.join(sorted(needed)) or 'none'}")
@@ -463,7 +489,14 @@ def run(args, session, work):
             wanted.append(("B", None, os.path.abspath(args.against)))
         else:
             wanted.append(("B", commit_of(repo, args.against), None))
-    not_built = needed - modules if any(w[1] for w in wanted) else set()
+    modules, not_built = {}, {}
+    for m in needed if any(w[1] for w in wanted) else ():
+        if m not in BUILDABLE:
+            not_built[m] = "this tool does not build it"
+        elif m == "ruby" and not has_rack(args.module_configure[m]):
+            not_built[m] = "no rack gem"
+        else:
+            modules[m] = args.module_configure[m]
 
     targets, in_use = [], set()
     for tag, commit, checkout in wanted:
@@ -471,7 +504,7 @@ def run(args, session, work):
             with build_lock(work):
                 store, missing = build(repo, commit, core, modules, args.jobs, work, os.path.join(session, f"build-{tag}.log"))
                 in_use.add(store)
-                not_built |= missing
+                not_built.update({m: f"./configure failed, see build-{tag}.log" for m in missing})
                 prune_builds(work, in_use)
             name = commit[:7]
         else:
@@ -499,17 +532,26 @@ def run(args, session, work):
     scope = f"{len(touched)} of {len(suite.modules)} test files" + (f", -k {shlex.quote(args.expr)}" if args.expr else "")
     if nodes:
         scope += ", single tests"
+    # The files of a module that was not built are skipped for that reason.
+    skipped = sorted(f for f in set().union(*(t.skipped_files() for t in targets))
+                     if not suite.modules.get(f, set()) & set(not_built))
+    gaps = [f"{m} ({why})" for m, why in sorted(not_built.items())]
+    if skipped:
+        gaps.append("every test skipped in " + " ".join(skipped[:3])
+                    + (f" and {len(skipped) - 3} more files" if len(skipped) > 3 else ""))
     line = " | ".join([f"PARTIAL {scope}", *(t.verdict() for t in targets),
-                       *([f"modules not built, their tests skipped: {' '.join(sorted(not_built))}"] if not_built else []),
-                       "not a release check"])
+                       *(["NOT TESTED: " + ", ".join(gaps)] if gaps else []), "not a release check"])
     with open(os.path.join(session, "summary.json"), "w") as f:
         json.dump({"kind": "partial-test", "release_check": False, "line": line, "files": sorted(touched),
-                   "expr": args.expr, "configure": core, "not_built": sorted(not_built), "targets": {t.tag: t.summary() for t in targets}}, f, indent=1)
+                   "expr": args.expr, "configure": core, "not_built": not_built,
+                   "skipped_files": skipped, "targets": {t.tag: t.summary() for t in targets}}, f, indent=1)
     print(f"==> logs: {session}", file=sys.stderr)
     print(line)
     if any(t.broken() or not t.ran() for t in targets):
         return 3
-    return 1 if targets[0].failures() else 0
+    if targets[0].failures():
+        return 1
+    return 4 if gaps else 0
 
 
 def main(argv):

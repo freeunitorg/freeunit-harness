@@ -13,9 +13,11 @@ _loader.exec_module(tp)
 
 FILES = {
     "configure": """#!/bin/sh
-case "$1" in
-perl) echo "no perl headers"; exit 1 ;;
-python) printf 'python3:\\n\\ttouch build/python\\n' >> Makefile; exit 0 ;;
+case "$*" in
+"perl --perl=good") printf 'all: good\\ngood:\\n\\ttouch build/perl\\n' >> Makefile; exit 0 ;;
+perl*) echo "no perl headers"; exit 1 ;;
+python*) printf 'all: python3\\npython3:\\n\\ttouch build/python\\n' >> Makefile; exit 0 ;;
+ruby*) printf 'all: ruby\\nruby:\\n\\ttouch build/ruby\\n' >> Makefile; exit 0 ;;
 esac
 mkdir -p build/sbin
 printf 'all:\\n\\tcp src/nxt_http_static.c build/sbin/unitd\\n' > Makefile
@@ -49,9 +51,18 @@ def test_app():
         pytest.skip("no module")
 """,
     "test/test_perl_x.py": """import pytest
+from pathlib import Path
 prerequisites = {'modules': {'perl': 'all'}}
 def test_app():
-    pytest.skip("no module")
+    if not (Path(__file__).parents[1] / "build/perl").exists():
+        pytest.skip("no module")
+""",
+    "test/test_ruby_x.py": """import pytest
+from pathlib import Path
+prerequisites = {'modules': {'ruby': 'all'}}
+def test_app():
+    if not (Path(__file__).parents[1] / "build/ruby").exists():
+        pytest.skip("no module")
 """,
     "test/test_broken.py": "import os\ndef test_exit():\n    os._exit(1)\n",
 }
@@ -112,7 +123,8 @@ class TestPart(unittest.TestCase):
 
     def test_bad_selection_is_exit_2(self):
         for args in ([], ["nosuch"], ["--module", "cobol"], ["test_static", "--repeat", "0"],
-                     ["test_static", "--ref", "nosuch"], ["--changed", "nosuch"]):
+                     ["test_static", "--ref", "nosuch"], ["--changed", "nosuch"],
+                     ["test_static", "--module-configure", "cobol --x"], ["test_static", "--module-configure", ""]):
             self.assertEqual(self.tool(*args).returncode, 2, args)
 
     def test_changed_uses_the_table(self):
@@ -154,7 +166,7 @@ class TestPart(unittest.TestCase):
         self.branch_with_bug()
         r = self.tool("--ref", "bug", "--against", "master", "--changed", "master", "--repeat", "2")
         self.assertEqual(r.returncode, 1, r.stderr)
-        self.assertTrue(self.last.startswith("PARTIAL 1 of 4 test files | A "), self.last)
+        self.assertTrue(self.last.startswith("PARTIAL 1 of 5 test files | A "), self.last)
         self.assertIn("0/2 runs green, 2 tests, 0 skipped, fails test_static::test_index 2/2 | B ", self.last)
         self.assertIn("2/2 runs green", self.last)
         self.assertTrue(self.last.endswith("| not a release check"), self.last)
@@ -194,10 +206,37 @@ class TestPart(unittest.TestCase):
         self.assertIn("1 tests, 0 skipped", self.last)
 
     def test_missing_module_is_named_and_is_no_answer(self):
-        for _ in range(2):   # the second run reuses the stored build and must still know
-            self.assertEqual(self.tool("--ref", "master", "test_perl_x").returncode, 3)
+        for _ in range(2):   # perl may be there by now, so the second run builds again
+            r = self.tool("--ref", "master", "test_perl_x")
+            self.assertEqual(r.returncode, 3)
+            self.assertIn("built in", r.stderr)
             self.assertIn("NO ANSWER, no test ran, 1 skipped", self.last)
-            self.assertIn("modules not built, their tests skipped: perl", self.last)
+            self.assertIn("| NOT TESTED: perl (./configure failed, see build-A.log) |", self.last)
+
+    def test_green_with_a_missing_module_is_exit_4(self):
+        self.assertEqual(self.tool("--ref", "master", "test_static", "test_perl_x").returncode, 4)
+        self.assertIn("1/1 runs green, 2 tests, 1 skipped | NOT TESTED: perl", self.last)
+        self.branch_with_bug()
+        self.assertEqual(self.tool("--ref", "bug", "test_static", "test_perl_x").returncode, 1)
+        self.assertIn("NOT TESTED: perl", self.last)
+
+    def test_module_configure(self):
+        args = ("--ref", "master", "test_static", "test_perl_x")
+        self.assertEqual(self.tool(*args).returncode, 4)
+        r = self.tool(*args, "--module-configure", "perl --perl=good")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("3 tests, 0 skipped | not a release check", self.last)
+
+    def test_ruby_needs_the_rack_gem(self):
+        ruby = os.path.join(self.tmp, "ruby")
+        args = ("--ref", "master", "test_static", "test_ruby_x", "--module-configure", f"ruby --ruby={ruby}")
+        for code, exit_code in ((1, 4), (0, 0)):   # the gem is installed between the two runs
+            with open(ruby, "w") as f:
+                f.write(f"#!/bin/sh\nexit {code}\n")
+            os.chmod(ruby, 0o755)
+            r = self.tool(*args)
+            self.assertEqual(r.returncode, exit_code, r.stderr)
+            self.assertEqual("NOT TESTED: ruby (no rack gem)" in self.last, bool(code), self.last)
 
     def test_extra_pytest_arguments(self):
         self.assertEqual(self.tool("--ref", "master", "test_static", "--pytest", "--deselect test_static.py::test_other")
@@ -223,6 +262,8 @@ class TestPart(unittest.TestCase):
             f.write("bad\n")
         for tree in (self.src, other):
             subprocess.run("./configure && make", shell=True, cwd=tree, check=True, capture_output=True)
+        self.assertEqual(self.tool("test_static", "test_perl_x").returncode, 4)
+        self.assertIn("NOT TESTED: every test skipped in test_perl_x.py", self.last)
         r = self.tool("test_static", "--against", other)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("(build as found): 1/1 runs green", self.last)
