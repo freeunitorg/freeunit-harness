@@ -58,6 +58,20 @@ jsonschema`).
 [`freeunit-test/references/failure-shapes.md`](../freeunit-test/references/failure-shapes.md), and
 it will read as a race for days.
 
+**Does the code use a path twice?** A path names a file only at the moment of
+the call. When code creates, renames, `chmod()`s, `chown()`s or deletes a file,
+a directory or a socket by its path, answer these questions:
+
+- Who can write to the directory? If it can be another user, each call can act
+  on a different file.
+- Which mode and owner does the file have from its first moment? A `chmod()`
+  after the create leaves a gap. Give the mode to the create call, or set
+  `umask()` around it.
+- Can the change go through a descriptor of the file in place of the path? A
+  call by path also needs an answer for a symbolic link and for a hard link.
+- Can another user guess a temporary name? Create it with `O_CREAT|O_EXCL`.
+- Which error path leaves the file behind? Follow each exit after the create.
+
 **Does the new test fail on the unpatched code?** Prove it in a worktree at the
 base commit ([test skill](../freeunit-test/SKILL.md)).
 
