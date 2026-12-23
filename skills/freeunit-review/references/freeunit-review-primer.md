@@ -37,6 +37,10 @@ the code wins over both)
 - Watch integer widths: nxt_conf_map types write their own size (32-bit bug
   class from #581); check 32-bit, big-endian (s390x), musl and weak-memory
   (riscv64, loongarch64, ppc64le) behaviour.
+- A path used twice (create, then chmod/chown/rename/unlink) can name two
+  files when another user can write to the directory. Check who can, which
+  mode and owner the file has from its first moment, and links. Prefer the
+  mode at creation and calls on a descriptor.
 
 Early feedback (docs/style.md, "Close the feedback loop early")
 - State the expected result before each run or check.
