@@ -84,6 +84,23 @@ class TopologyTest(Base):
         out = self.cpus(["0", "1"], ["cpus_server 2", "cpus_load 2", "cpus_load 1"])
         self.assertEqual(out, ["2", "0,1", "0,1", "1"])
 
+    def test_neighbours_share_a_node_and_a_cache(self):
+        # Eight cores without SMT, numbered across two nodes (even, odd), two L3 caches in each.
+        root = self.topology([str(i) for i in range(8)])
+        for i in range(8):
+            d = os.path.join(root, "cpu%d" % i)
+            os.makedirs(os.path.join(d, "node%d" % (i % 2)))
+            os.makedirs(os.path.join(d, "cache", "index3"))
+            with open(os.path.join(d, "cache", "index3", "shared_cpu_list"), "w") as f:
+                f.write("%d,%d\n" % (i % 4, i % 4 + 4))
+        r = self.lib("read_topology; LOAD_CORES=4; cpus_server 2; cpus_server 4; cpus_load 4", SYSCPU=root)
+        self.assertEqual(r.stdout.split(), ["0,4", "0,4,2,6", "1,5,3,7"], r.stderr)
+
+    @unittest.skipUnless(os.path.exists("/sys/devices/system/cpu/cpu0/topology/thread_siblings_list"), "no sysfs")
+    def test_this_machine(self):
+        r = self.lib("read_topology; echo $NCORES; cpus_server 1")
+        self.assertRegex(r.stdout, r"^[1-9]\d*\n\d+\n$", r.stderr)
+
     def test_load_cores_are_fixed(self):
         sib = ["0,4", "1,5", "2,6", "3,7"] * 2
         out = self.cpus(sib, ["LOAD_CORES=2", "cpus_load 1", "cpus_load 2", 'usable_ns "1 2 3" 2>/dev/null'])

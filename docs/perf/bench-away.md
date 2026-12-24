@@ -36,6 +36,9 @@ compared before you are told to delete the machine.
 Half of the cores run the server, the other half the load, on one machine over loopback. The network card is not
 measured. Both copies of `base` are the same program, so their difference is the noise.
 
+The server fills whole L3 caches and NUMA nodes first. Where a cache serves a number of cores that is not a power of
+two, the thread counts are whole caches: 1, 3, 6, 12 on a 24-core EPYC with 3 cores in each cache and 6 in each node.
+
 | stage | question | minutes on 64 cores |
 |---|---|---|
 | `static`, `capp` | requests on kept connections, 1 to 32 router threads | 25 each |
@@ -51,7 +54,8 @@ The minutes are calculated from the number of runs. HTTP/3, PHP and Drupal are n
 
 Rehearsed on 2026-12-24 over ssh in a clean Ubuntu 24.04 container with 4 virtual cores: the quick plan, a bundle for
 another system, and a session that ran out of time. Not checked: a machine with SMT, hardware counters or control of
-the CPU frequency, so the `profile` stages have not run there; ARM; more than 4 cores.
+the CPU frequency, so the `profile` stages have not run there; ARM; more than 4 cores. The placement by
+cache and node is tested with made-up topologies only.
 
 The `h2` tree is built with the limit of 1000 requests per connection raised, because oha counts the streams that are
 open at that moment as errors.

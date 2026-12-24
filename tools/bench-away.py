@@ -213,13 +213,18 @@ def cmd_run(a):
 
 # ---- host: on the rented machine ----------------------------------------------
 
-def first_thread_cores():
-    out = set()
-    base = "/sys/devices/system/cpu"
+def cores_and_l3(base="/sys/devices/system/cpu"):
+    """(physical cores, the most cores that share one L3 cache or 0 when the kernel does not say)"""
+    cores, caches = set(), {}
     for d in os.listdir(base):
         if re.fullmatch(r"cpu\d+", d):
-            out.add(read(f"{base}/{d}/topology/thread_siblings_list"))
-    return len(out - {""})
+            core = read(f"{base}/{d}/topology/thread_siblings_list")
+            cache = read(f"{base}/{d}/cache/index3/shared_cpu_list")
+            if core:
+                cores.add(core)
+                if cache:
+                    caches.setdefault(cache, set()).add(core)
+    return len(cores), max(map(len, caches.values()), default=0)
 
 
 def prepare(root):
@@ -243,7 +248,8 @@ def prepare(root):
     nodes = [d for d in os.listdir("/sys/devices/system/node") if re.fullmatch(r"node\d+", d)] \
         if os.path.isdir("/sys/devices/system/node") else []
     events = "/sys/bus/event_source/devices"
-    return {"system": system(), "kernel": platform.release(), "cores": first_thread_cores(),
+    cores, l3 = cores_and_l3()
+    return {"system": system(), "kernel": platform.release(), "cores": cores, "l3_cores": l3,
             "threads": os.cpu_count(), "numa_nodes": len(nodes), "boost_off": boost_off,
             "governor": read(cpu + "/cpu0/cpufreq/scaling_governor"),
             "counters": sorted(d for d in os.listdir(events) if re.match(r"cpu|armv|ibs|arm_spe", d))
@@ -254,13 +260,25 @@ def prepare(root):
             "cpus": sp.run(["lscpu", "-e"], stdout=sp.PIPE, text=True).stdout}
 
 
-def stages(plan, cores, trees, can_profile):
+def thread_points(top, l3):
+    """Router threads to measure, up to top; l3 = cores that share one L3 cache, 0 if unknown.
+
+    Doubling would cut through the caches of a machine with, say, three cores
+    in each, so there the steps are whole caches: 1 3 6 12.
+    """
+    steps = (1, 2, 4, 8, 16, 24, 32, 48, 64, 96)
+    if 2 < l3 < top and l3 & (l3 - 1):
+        steps = [1] + [l3 << i for i in range(8)]
+    return [n for n in steps if n < top] + [top]
+
+
+def stages(plan, cores, trees, can_profile, l3=0, nodes=1):
     """[(name, script, minutes, settings)], the most valuable first."""
     load = cores // 2
     top = cores - load
-    ns = [n for n in (1, 2, 4, 8, 16, 24, 32, 48, 64, 96) if n < top] + [top]
+    ns = thread_points(top, l3)
     full = plan == "full"
-    common = {"LOAD_CORES": load, "LOADGENS": max(1, load // 8), "CONNS": 1024 if cores > 8 else 128,
+    common = {"LOAD_CORES": load, "LOADGENS": max(1, load // 8, nodes // 2), "CONNS": 1024 if cores > 8 else 128,
               "APP_PROCS": "auto", "RUNS": 5 if full else 1, "DUR": 10 if full else 2,
               "WARM": 2 if full else 1}
     out = []
@@ -278,7 +296,7 @@ def stages(plan, cores, trees, can_profile):
         sweep("h2", "h2", "h2", "")
         if "h2base" in trees:
             sweep("h2-tls", "tls", "h2base h2", "h2:h2base")
-    few = sorted({1, min(8, top), top})
+    few = sorted({1, max(n for n in ns if n <= 8), top})
     s = {**common, "LOCKS": 1, "WORKLOADS": "static capp", "VARIANTS": "base head", "SHIM": "shim",
          "NS": " ".join(map(str, few)), "LRUNS": 2 if full else 1, "LDUR": 10 if full else 2}
     out.append(("locks", "sweep.sh", 4 * len(few) * s["LRUNS"] * (s["LDUR"] + 11) / 60, s))
@@ -305,7 +323,7 @@ def cmd_host(a):
         bundle = json.load(f)
     say("preparing the machine")
     me = prepare(root)
-    say("%(cores)d cores, %(threads)d threads, %(numa_nodes)d NUMA nodes, boost off: %(boost_off)s, "
+    say("%(cores)d cores, %(threads)d threads, %(l3_cores)d cores per L3, %(numa_nodes)d NUMA nodes, boost off: %(boost_off)s, "
         "counters: %(counters)s" % me)
     if me["cores"] < 2:
         sys.exit("one core is not enough")
@@ -351,7 +369,8 @@ def measure(a, root):
 
     summary, bad = [], 0
     for name, script, minutes, settings in stages(a.plan, me["cores"], trees,
-                                                  me["perf"] and bool(me["counters"])):
+                                                  me["perf"] and bool(me["counters"]),
+                                                  me["l3_cores"], me["numa_nodes"]):
         left = (end - time.monotonic()) / 60
         # Ten minutes for the results and for deleting the machine.
         if a.plan == "full" and left < minutes + 10:

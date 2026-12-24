@@ -47,7 +47,9 @@ USER_ARGS=""
 
 # --- topology -------------------------------------------------------------------
 # CORES holds one line "T0 T1" for each physical core: its first and its second
-# thread, ordered by the first thread. T1 is empty without SMT.
+# thread. T1 is empty without SMT. The order is by NUMA node, then by L3 cache,
+# then by the first thread, so that neighbours in the list share a cache where
+# the machine has several, also when the firmware numbers the cpus across nodes.
 CORES=""
 NCORES=0
 
@@ -64,14 +66,23 @@ expand_cpus() {  # "0,4" or "0-1" or "0-1,4-5" -> "0 4" / "0 1" / "0 1 4 5"
 }
 
 read_topology() {  # sets CORES and NCORES from $SYSCPU
-    CORES=$(for rt_c in "$SYSCPU"/cpu[0-9]*/topology/thread_siblings_list; do
-                [ -r "$rt_c" ] && cat "$rt_c"
-            done | sort -u | while read -r rt_s; do
+    CORES=$(for rt_c in "$SYSCPU"/cpu[0-9]*; do
+                [ -r "$rt_c/topology/thread_siblings_list" ] || continue
+                rt_node=0 rt_l3=0
+                for rt_n in "$rt_c"/node[0-9]*; do
+                    [ -e "$rt_n" ] && rt_node=${rt_n##*/node}
+                done
+                # An L3 cache is named by its first cpu. Not "read < file":
+                # dash reads byte by byte, and some kernels answer that with
+                # nothing in sysfs.
+                [ -r "$rt_c/cache/index3/shared_cpu_list" ] &&
+                    rt_l3=$(cat "$rt_c/cache/index3/shared_cpu_list")
+                rt_s=$(cat "$rt_c/topology/thread_siblings_list")
                 [ -n "$rt_s" ] || continue
                 # shellcheck disable=SC2046  # one word per cpu
                 set -- $(expand_cpus "$rt_s")
-                echo "$1 ${2:-}"
-            done | sort -n)
+                echo "$rt_node ${rt_l3%%[,-]*} $1 ${2:-}"
+            done | sort -u | sort -k1,1n -k2,2n -k3,3n | cut -d' ' -f3-)
     NCORES=0
     [ -z "$CORES" ] || NCORES=$(($(printf '%s\n' "$CORES" | wc -l)))
 }

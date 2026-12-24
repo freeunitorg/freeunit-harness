@@ -3,6 +3,7 @@ import importlib.util
 import os
 import subprocess as sp
 import sys
+import tempfile
 import unittest
 
 TOOL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "bench-away.py")
@@ -25,9 +26,36 @@ class Plan(unittest.TestCase):
         self.assertEqual(plan[0][3]["NS"], "1 2 4 8 16 24 32")
         self.assertLess(sum(p[2] for p in plan), 200)  # minutes; the docs promise about three hours
 
+    def test_64_cores_with_caches_of_8_are_the_same(self):
+        self.assertEqual(away.stages("full", 64, TREES, True, 8, 1), away.stages("full", 64, TREES, True))
+
+    def test_caches_of_3_cores_are_not_cut(self):
+        # EPYC 7401P: 24 cores, 3 in each L3 cache, 4 NUMA nodes
+        plan = {p[0]: p[3] for p in away.stages("full", 24, TREES, True, 3, 4)}
+        self.assertEqual(plan["static"]["NS"], "1 3 6 12")
+        self.assertEqual(plan["locks"]["NS"], "1 6 12")
+        self.assertEqual(plan["static"]["LOADGENS"], 2)  # one in each node of the load
+        self.assertIn("profile-6", plan)
+
     def test_what_is_missing_is_left_out(self):
         names = [p[0] for p in away.stages("full", 64, ["base", "head"], False)]
         self.assertEqual(names, ["static", "conn", "capp", "tls", "tlsnew", "locks"])
+
+
+class Machine(unittest.TestCase):
+    def test_cores_and_l3(self):
+        with tempfile.TemporaryDirectory() as base:
+            def put(cpu, name, text):
+                path = f"{base}/cpu{cpu}/{name}"
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                with open(path, "w") as f:
+                    f.write(text + "\n")
+            for cpu in range(12):  # 6 cores with SMT, 3 cores in each cache
+                put(cpu, "topology/thread_siblings_list", f"{cpu % 6},{cpu % 6 + 6}")
+            self.assertEqual(away.cores_and_l3(base), (6, 0))
+            for cpu in range(12):
+                put(cpu, "cache/index3/shared_cpu_list", "0-2,6-8" if cpu % 6 < 3 else "3-5,9-11")
+            self.assertEqual(away.cores_and_l3(base), (6, 3))
 
 
 class Refusals(unittest.TestCase):

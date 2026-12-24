@@ -35,7 +35,7 @@ appears, and exits 3.
 ## Method
 
 - **Pinning.** The kit reads the topology from `thread_siblings_list` (both forms: `0,4` and `0-1`). The server runs
-  on the first thread of cores 0..n-1, and the SMT siblings of those cores stay idle. oha runs on both threads of
+  on the first thread of cores 0..n-1, counted by NUMA node, then by L3 cache, then by cpu number, and the SMT siblings of those cores stay idle. oha runs on both threads of
   the other cores. With n equal to the core count, oha runs on the siblings of the server cores and the row says
   `shared`. Without SMT, a `shared` row puts oha on the server cpus. The kit ignores `SERVER_CPUS` and `LOAD_CPUS`
   in `lab.env`. A sweep skips an n above the core count and says so in `run.log` and `meta.txt`. The profile
