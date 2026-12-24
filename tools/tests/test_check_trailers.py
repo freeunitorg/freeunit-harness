@@ -195,6 +195,64 @@ class TrailerTest(unittest.TestCase):
         self.assertEqual(self.problems("x\n\nReviewed-by: GPT-6.1-Sol (codex-cli 0.9.1)\n"), [])
         self.assertIn("should be spelled 'GPT-6.1-Sol'", self.problems("x\n\nReviewed-by: gpt-6.1-sol\n")[0])
 
+    def test_gpt_63_astra_with_and_without_effort(self):
+        for effort in ("", " low", " medium", " high", " xhigh", " max", " ultra", " persistent"):
+            name = "GPT-6.3-Astra" + effort
+            msg = ("x\n\nCo-Authored-By: %s (codex 0.177.4)\n"
+                   "Reviewed-by: %s (codex 0.177.4)\n" % (name, name))
+            self.assertEqual(self.problems(msg), [], name)
+            self.assertEqual(self.comment("x\n\nReviewed-by: %s (codex 0.177.4)\n" % name), [], name)
+            alias = name.lower().replace(" ", "-")
+            self.assertIn(repr(name), self.problems("x\n\nReviewed-by: %s\n" % alias)[0])
+            self.assertIn("takes no address", self.problems("x\n\nReviewed-by: %s %s\n" % (name, ADDR))[0])
+        self.assertIn("unknown model", self.problems("x\n\nReviewed-by: GPT-6.3-Astra minimal (codex 0.177.4)\n")[0])
+
+    def test_claude_56_models_own_the_bare_aliases(self):
+        for family in ("Opus", "Sonnet"):
+            name = "Claude %s 5.6" % family
+            for model in (name, "Claude %s 5.5" % family):
+                self.assertEqual(self.problems("x\n\nCo-Authored-By: %s (claude 2.1.354) %s\n" % (model, ADDR)), [], model)
+                self.assertEqual(self.comment("x\n\nReviewed-by: %s (claude 2.1.354)\n" % model), [], model)
+            for alias in (family.lower(), "claude-%s-5-6" % family.lower()):
+                self.assertEqual(self.problems("x\n\nReviewed-by: %s\n" % alias),
+                                 ["line 3: %r is an alias; use %r" % (alias, name)])
+            self.assertIn("unknown model", self.problems("x\n\nReviewed-by: Claude %s 5.7 %s\n" % (family, ADDR))[0])
+
+    def test_gemini_4_agy_models_with_and_without_effort(self):
+        for trailer in (
+            "Reviewed-by: Gemini 4 Hydrogen (agy 1.5.22)",
+            "Reviewed-by: Gemini 4 Hydrogen xhigh (agy 1.5.22)",
+            "Co-Authored-By: Gemini 4 Hydrogen high (agy 1.5.22)",
+            "Reviewed-by: Gemini 4 Carbon (agy 1.5.22)",
+            "Reviewed-by: Gemini 4 Carbon medium (agy 1.5.22)",
+            "Reviewed-by: Gemini 4 Carbon high (agy 1.5.22)",
+            "Reviewed-by: Gemini 4 Neon (agy 1.5.22)",
+            "Reviewed-by: Gemini 4 Neon xhigh (agy 1.5.22)",
+            "Co-Authored-By: Gemini 4 Neon medium (agy 1.5.22)",
+        ):
+            self.assertEqual(self.problems("x\n\n%s\n" % trailer), [], trailer)
+            self.assertEqual(self.comment("x\n\n%s\n" % trailer), [], trailer)
+        self.assertEqual(
+            self.problems("x\n\nReviewed-by: gemini-4-hydrogen-xhigh\n"),
+            ["line 3: 'gemini-4-hydrogen-xhigh' is an alias; use 'Gemini 4 Hydrogen xhigh'"],
+        )
+        self.assertEqual(
+            self.problems("x\n\nReviewed-by: gemini-4-carbon-medium\n"),
+            ["line 3: 'gemini-4-carbon-medium' is an alias; use 'Gemini 4 Carbon medium'"],
+        )
+        self.assertEqual(
+            self.problems("x\n\nReviewed-by: gemini-4-neon-xhigh\n"),
+            ["line 3: 'gemini-4-neon-xhigh' is an alias; use 'Gemini 4 Neon xhigh'"],
+        )
+        self.assertEqual(
+            self.problems("x\n\nReviewed-by: Gemini 4 Neon XHigh (agy 1.5.22)\n"),
+            ["line 3: 'Gemini 4 Neon XHigh' should be spelled 'Gemini 4 Neon xhigh'"],
+        )
+        self.assertEqual(
+            self.problems("x\n\nReviewed-by: Gemini 4 Carbon xhigh (agy 1.5.22)\n"),
+            ["line 3: unknown model 'Gemini 4 Carbon xhigh'; add it to tools/reviewers.txt"],
+        )
+
     def test_every_list_entry_is_self_consistent(self):
         for key, (name, addr) in CANON.items():
             line = "Reviewed-by: %s%s\n" % (name, " " + ADDR if addr else "")

@@ -24,12 +24,17 @@ Method, per (phase, cell, metric):
   * the job delta is the mean of the block deltas, so a normal and a
     swapped block weigh the same and the slot-set bias cancels;
     se = sqrt(sum se_k^2) / K, df = sum(n_a + n_b - 2); 95 percent CI by t.
+  * outside the null phase, when the block deltas differ from each other by more
+    than the cells inside the blocks explain, se = stdev(block deltas) / sqrt(K)
+    (method welch-spread), so one odd block cannot make a claim. The null phase
+    keeps the first se: its band is compared with a fixed limit.
   * cells agree: adjacent slots (0,1) (2,3) (4,5) (6,7) (8,9) each hold one
     A and one B; a pair agrees when sign(B - A) equals the sign of the delta.
   * null band = |null delta| + null CI half-width, for the same cell and metric.
   * CLAIM when |delta| > null band, the CI excludes 0 and at least 3 of 4
     pairs agree; otherwise NO CLAIM. NOISY when the null band is over the
     limit. INVALID when any cell had a non-200 answer, an alert, or 0 requests.
+    An INVALID null phase gives no null band, so its A/B phase makes no claim.
 """
 import argparse
 import json
@@ -148,6 +153,9 @@ def compare(rows, phase, cell, metric):
         if welch:
             se = math.sqrt(sum(s * s for s in ses)) / len(ses)
             method = "welch-blocks"
+            spread = st.stdev(ds) / math.sqrt(len(ds)) if len(ds) >= 2 else 0.0
+            if phase != "null" and spread > se:
+                se, method = spread, "welch-spread"
         elif len(ds) >= 2:
             se, df = st.stdev(ds) / math.sqrt(len(ds)), len(ds) - 1
             method = "block-deltas"
@@ -210,7 +218,8 @@ def verdicts(rows, primary, null_limit, external_null):
                     band = None if d is None else abs(d) + (
                         (res["ci_high"] - d) if res["ci_high"] is not None else 0.0)
                     res["null_band_pct"] = band
-                    nulls[(cell, m)] = band
+                    if not invalid[ph]:
+                        nulls[(cell, m)] = band
                     if invalid[ph]:
                         res["verdict"], res["line"] = "INVALID", "INVALID: " + invalid[ph]
                     elif band is None:
@@ -235,7 +244,8 @@ def verdicts(rows, primary, null_limit, external_null):
                     elif d is None:
                         v, line = "NO DATA", "no comparable data for %s (baseline 0 or missing)" % m
                     elif band is None:
-                        v, line = "NO NULL GATE", "no null gate for %s, no claim (%s)" % (m, what)
+                        why = "the null phase is INVALID" if invalid.get("null") else "no null gate for %s" % m
+                        v, line = "NO NULL GATE", "%s, no claim (%s)" % (why, what)
                     elif band > null_limit:
                         v, line = "NOISY", ("the null band %s is over the limit %s, no claim; rerun on a quiet box (%s)"
                                             % (fmt(band), fmt(null_limit), what))
