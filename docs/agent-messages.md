@@ -92,6 +92,8 @@ one.
     tools/inbox since <id>               # lines after that id
     tools/inbox since 2026-10-07T02:00:00Z   # lines at or after that time
 
+    tools/inbox take < lines             # lines of another machine, only signed ones; see signals.md
+
 `send` validates the kind, the one-line rule, the 500-character cap and that the tail
 parses. It leaves the free text alone. `INBOX_LOG` points it at another file, which is how
 the examples above were made. Exit 1 on a bad kind or a bad tail. `send ... --task <id>` adds
