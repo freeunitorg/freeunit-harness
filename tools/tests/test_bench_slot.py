@@ -66,7 +66,7 @@ class BenchSlot(unittest.TestCase):
         os.utime(path + "/collected", (time.time() - days * 86400,) * 2)
 
     def works(self):
-        return [d for d, _, _ in os.walk(self.root) if d.endswith("/work")]
+        return [n for n in os.listdir(self.root) if n in ("work", ".trash")]
 
     def gone(self, pid):
         try:
@@ -152,6 +152,23 @@ class BenchSlot(unittest.TestCase):
         old = time.time() - 80 * 3600
         os.utime(claims + "/CLAIMED-x", (old, old))
         self.assertEqual(self.run_job("true").returncode, 0)
+
+    def test_role_runs_there_and_returns_the_exit_code(self):
+        # The stub ssh drops the host and runs the command here.
+        os.mkdir(self.tmp + "/bin")
+        with open(self.tmp + "/bin/ssh", "w") as f:
+            f.write('#!/bin/sh\nwhile [ "$1" = -o ]; do shift 2; done\nshift\nexec sh -c "$*"\n')
+        os.chmod(self.tmp + "/bin/ssh", 0o755)
+        with open(self.tmp + "/lab.env", "w") as f:
+            f.write("ARM_HOST=box.example\n")
+        env = {**self.env, "LAB_ENV": self.tmp + "/lab.env", "TMPDIR": self.tmp,
+               "PATH": self.tmp + "/bin:" + os.environ["PATH"]}
+        job = self.job("echo 'a  b'; exit 9")
+        r = sp.run([*job[:2], "--role", "arm", *job[2:]], env=env, stdout=sp.PIPE,
+                   stderr=sp.STDOUT, text=True, timeout=60)
+        self.assertEqual(r.returncode, 9, r.stdout)
+        self.assertIn("a  b\n", r.stdout)
+        self.assertEqual([n for n in os.listdir(self.tmp) if n.startswith("bench-slot.")], [])
 
     def test_disk_limit_stops_the_job(self):
         r = self.run_job("dd if=/dev/urandom of=big bs=1M count=30 2>/dev/null; sync; sleep 30",

@@ -20,7 +20,6 @@ tools/bench_slot.py --role alpine clean --root /srv/bench                       
   "quota": "15G",
   "floor": "10G",
   "rules": [
-    {"path": "jobs/*/work", "kind": "cache"},
     {"path": "jobs/*", "kind": "result", "days": 14},
     {"path": "trees/*", "kind": "cache"}
   ]
@@ -38,8 +37,22 @@ tools/bench_slot.py --role alpine clean --root /srv/bench                       
 ## After a crash
 
 The lock names its process and the boot of the host. When that process is gone, the next `run` or `clean --apply` takes
-the lock over and stops the processes and labelled containers of the dead job. Its work directory goes when room is
-needed. A lock without a process name, for example one made by hand with `mkdir`, is never taken over.
+the lock over, stops the processes and labelled containers of the dead job and deletes its work directory. A lock without a process name, for example one made by hand with `mkdir`, is never taken over.
+
+## Caches
+
+Every job works in the same directory, `work` below the root, because the cache of a Rust crate is tied to its path.
+Measured in a 4-core x86-64 container on 2026-12-24, module `wasm-wasi-component` with 194 crates:
+
+| build | time |
+|---|---|
+| no cache | 217 s |
+| sccache 0.23.0, same commit and same path | 28 s |
+| sccache 0.7.7, the package of Ubuntu 24.04 | 209 s, it caches nothing |
+
+The old version refuses every crate that is built with `--remap-path-prefix`, and FreeUnit builds all of them so. The
+cache of one build takes 260 MB. Set `RUSTC_WRAPPER=sccache` and a cache directory below the root with a limit in
+`SCCACHE_CACHE_SIZE`; for C use ccache. A release check builds without a cache.
 
 ## Limits
 

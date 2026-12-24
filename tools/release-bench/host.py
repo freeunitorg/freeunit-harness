@@ -530,7 +530,8 @@ def main():
     if siblings and job["load_cpu"] in re.split("[,-]", siblings.strip()):
         say("the server core and the load core are one physical core: %s" % siblings.strip())
         return 1
-    with bench_slot.lock(job["owner"], job["wait"] / 60, root):
+    with bench_slot.lock(job["owner"], job["wait"] / 60, root,
+                         job=os.path.basename(root)):
         job["todo"] = fetch(job, root)
         with open(path, "w") as f:
             json.dump(job, f)

@@ -8,11 +8,13 @@ Usage:
   bench_slot.py [--role ROLE] run    --root DIR --owner TEXT [--need 2G]
                                   [--limit 8G] [--time MIN] [--wait MIN] -- COMMAND...
 
-run takes the lock of the host, makes room, runs COMMAND in a new directory,
+run takes the lock of the host, makes room, runs COMMAND in an empty directory,
 stops every process that is left, deletes the work directory and frees the
 lock. It does the last three also when COMMAND fails, runs out of time or
 uses too much disk. COMMAND finds two directories in its environment:
-  BENCH_WORK   builds and temporary files; deleted at the end (also the cwd)
+  BENCH_WORK   builds and temporary files; deleted at the end (also the cwd).
+               It is DIR/work for every job: a compiler cache such as sccache
+               finds a Rust crate again only under the same path.
   BENCH_OUT    results; kept, see below
 A container that COMMAND starts needs --label fu-bench-job=$BENCH_JOB, or it
 outlives the job.
@@ -64,7 +66,6 @@ LOCK = os.environ.get("BENCH_LOCK") or "/tmp/fu-bench.lock"
 CONFIG = "bench-root.json"
 NO_ROOM, BUSY, STOPPED = 74, 75, 76
 RULES = [
-    {"path": "jobs/*/work", "kind": "cache"},
     {"path": "jobs/*", "kind": "result", "days": 14},
 ]
 
@@ -213,7 +214,7 @@ def foreign_claim(claims):
     return None
 
 
-def try_lock(owner, job_dir, claims):
+def try_lock(owner, job_dir, claims, job):
     with guard():
         h = holder()
         if os.path.isdir(LOCK) and abandoned(h):
@@ -226,9 +227,10 @@ def try_lock(owner, job_dir, claims):
             if h.get("claim"):
                 with contextlib.suppress(OSError):
                     os.unlink(h["claim"])
-            if h.get("dir") and os.path.isabs(h["dir"]):
+            if h.get("job"):
+                remove_containers(h["job"])
+            if os.path.isabs(h.get("dir", "")):
                 n = stop(lambda: users_of(h["dir"]))
-                remove_containers(os.path.basename(h["dir"]))
                 if n:
                     say(f"stopped {n} processes that it left")
         if foreign_claim(claims):
@@ -238,7 +240,8 @@ def try_lock(owner, job_dir, claims):
         except FileExistsError:
             return False
         claim = f"{claims}/CLAIMED-bench-slot-{os.getpid()}" if claims else ""
-        me = {"pid": os.getpid(), "start": stat(os.getpid())[1], "owner": owner, "dir": job_dir, "claim": claim,
+        me = {"pid": os.getpid(), "start": stat(os.getpid())[1], "owner": owner, "dir": job_dir,
+              "job": job, "claim": claim,
               "boot": read("/proc/sys/kernel/random/boot_id").strip()}
         with open(LOCK + "/holder", "w") as f:
             f.write("".join(f"{k}={' '.join(str(v).split())}\n" for k, v in me.items()))
@@ -251,10 +254,10 @@ def try_lock(owner, job_dir, claims):
 
 
 @contextlib.contextmanager
-def lock(owner, minutes, job_dir="", claims=""):
+def lock(owner, minutes, job_dir="", claims="", job=""):
     end = time.monotonic() + 60 * minutes
     said = False
-    while not try_lock(owner, job_dir, claims):
+    while not try_lock(owner, job_dir, claims, job):
         if not said:
             say("waiting for the lock of: " + (read(LOCK + "/owner").strip()
                                                or foreign_claim(claims) or "nobody named"))
@@ -390,6 +393,8 @@ class Root:
 
     def make_room(self, need):
         """Call it with the lock held."""
+        if os.path.lexists(self.dir + "/work"):  # of a job that was killed
+            self.delete((self.dir + "/work", "cache", disk_use(self.dir + "/work")))
         self.empty_trash()
         gone, missing = self.plan(need)
         for e in gone:
@@ -431,7 +436,7 @@ def cmd_status(a):
                                        kind, p, f"  ({keep})" if keep else ""))
     for name in sorted(os.listdir(root.dir)):
         p = f"{root.dir}/{name}"
-        if name not in (CONFIG, ".trash") and not any((k + "/").startswith(p + "/") for k in known):
+        if name not in (CONFIG, ".trash", "work") and not any((k + "/").startswith(p + "/") for k in known):
             print("%8s  %-10s  %-6s  %s" % (human(disk_use(p)), "", "other", p))
     return 0
 
@@ -456,13 +461,14 @@ def cmd_run(a):
     root = Root(a.root)
     job = time.strftime("%Y%m%dT%H%M%S-") + str(os.getpid())
     place = f"{root.dir}/jobs/{job}"
+    work = root.dir + "/work"
     limit = a.limit or 4 * a.need
     ctypes.CDLL(None).prctl(36, 1, 0, 0, 0)  # PR_SET_CHILD_SUBREAPER: daemons stay ours
-    with lock(a.owner, a.wait, place, root.claims):
+    with lock(a.owner, a.wait, work, root.claims, job):
         root.make_room(a.need)
-        os.makedirs(place + "/work")
+        os.makedirs(work)
         os.makedirs(place + "/out")
-        env = {**os.environ, "BENCH_JOB": job, "BENCH_WORK": place + "/work",
+        env = {**os.environ, "BENCH_JOB": job, "BENCH_WORK": work,
                "BENCH_OUT": place + "/out"}
         say(f"job {job}: {shlex.join(a.command)}")
         reason, over, start_free = [], threading.Event(), free(root.dir)
@@ -490,7 +496,7 @@ def cmd_run(a):
 
         code = 1
         try:
-            child = sp.Popen(a.command, cwd=place + "/work", env=env, start_new_session=True,
+            child = sp.Popen(a.command, cwd=work, env=env, start_new_session=True,
                              stdin=sp.DEVNULL)
             watcher = threading.Thread(target=watch, args=(child,), daemon=True)
             watcher.start()
@@ -500,11 +506,11 @@ def cmd_run(a):
             code = 127
         finally:
             over.set()
-            n = stop(lambda: descendants(os.getpid()) | users_of(place))
+            n = stop(lambda: descendants(os.getpid()) | users_of(work))
             if n:
                 say(f"stopped {n} processes that the job left")
             remove_containers(job)
-            root.delete((place + "/work", "cache", disk_use(place + "/work")))
+            root.delete((work, "cache", disk_use(work)))
             root.empty_trash()
             if reason:
                 say("job stopped: " + reason[0])
@@ -536,7 +542,7 @@ def on_role(role, args):
     # sh -c '...; echo' and not a plain &, so that the exit code is on disk.
     inner = f"python3 {q(d)}/slot {shlex.join(args)}; echo $? >{q(d)}/exit"
     ssh(f"nohup sh -c {q(inner)} >{q(d)}/log 2>&1 </dev/null &")
-    seen, failed = 0, 0
+    seen, failed, pause = 0, 0, 1
     while True:
         r = ssh(f"e=$(cat {q(d)}/exit 2>/dev/null); tail -c +{seen + 1} {q(d)}/log; "
                 "printf '\\001%s' \"$e\"")
@@ -548,13 +554,15 @@ def on_role(role, args):
                 return 1
         else:
             failed = 0
+            pause = 1 if text else pause
             seen += len(text)
             sys.stdout.buffer.write(text)
             sys.stdout.flush()
             if code.strip():
                 ssh(f"rm -rf {q(d)}")
                 return int(code)
-        time.sleep(1 if seen < 1 else 3)
+        time.sleep(pause)
+        pause = min(30, 2 * pause)  # a login every second would disturb a measurement there
 
 
 def main():
