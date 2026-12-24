@@ -24,7 +24,8 @@ start takes a few minutes. Codespaces has a
 Stop or delete the codespace when you finish, so that it does not use it up.
 
 **On your computer.** You need git and [Docker](https://docs.docker.com/get-started/get-docker/),
-on Linux, macOS or WSL in Windows.
+on Linux, macOS or WSL in Windows. If something is missing, the
+[toolbox](../toolbox/README.md) has a short quest for each tool.
 
 ```sh
 git clone https://github.com/freeunitorg/freeunit-harness.git

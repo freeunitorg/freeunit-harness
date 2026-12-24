@@ -24,7 +24,8 @@ GitHub откроет редактор и терминал — окно, где 
 Когда закончите, остановите или удалите codespace, чтобы запас не тратился.
 
 **На своём компьютере.** Нужны git и [Docker](https://docs.docker.com/get-started/get-docker/)
-в Linux, macOS или WSL в Windows.
+в Linux, macOS или WSL в Windows. Если чего-то нет, в
+[ящике с инструментами](../toolbox/README.ru.md) есть короткий квест на каждый инструмент.
 
 ```sh
 git clone https://github.com/freeunitorg/freeunit-harness.git
