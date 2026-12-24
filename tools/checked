@@ -1,0 +1,124 @@
+#!/usr/bin/env python3
+"""checked -- the register of checked claims: a phrase of the docs or CHANGES, the line of code, the version, the verdict.
+  checked add holds|partly|fails <phrase> --page <repo>:<path>@<commit> --code <file>:<line> --ref <tag>
+              [--src DIR] [--docs DIR] [--note TEXT] [--fix docs#81] [--found muse/16]
+  checked list [--ref TAG] [--todo]       one row for each claim and version; --todo: only what is not settled
+  checked merge FILE...                   take the records of other copies (a register or a whole bus log) into this one
+  checked moved --ref TAG [--src DIR]     which claims of other versions have no verdict for TAG, and is the line still there
+A record is a fact line of the bus (docs/checked.md), so tools/inbox signs and carries it. add writes it to the bus and to
+this copy, CHECKED_LOG (default run/checked.log). Only the senders in CHECKED_BY settle a claim (default
+checker@claude,maintainer@sh); a record of anybody else is "reported". With INBOX_SIGNERS set, merge takes only signed lines.
+Exit 1: a refused line, or a phrase or a line of code that is not there (once). Exit 2: usage."""
+import argparse, datetime, importlib.machinery, importlib.util, json, os, re, subprocess, sys
+HERE = os.path.dirname(os.path.abspath(__file__))
+LOG = os.environ.get("CHECKED_LOG") or os.path.join(HERE, "..", "run", "checked.log")
+BY = (os.environ.get("CHECKED_BY") or "checker@claude,maintainer@sh").split(",")
+VERDICTS = ("holds", "partly", "fails")
+FIELDS = {"x-fu-page": r"[\w.-]+:[^@\s]+@[0-9a-f]{7,40}", "x-fu-code": r"[^:\s]+:[1-9][0-9]*", "x-fu-ref": r"\S+", "sha": r"[0-9a-f]{40}"}
+
+loader = importlib.machinery.SourceFileLoader("inbox", os.path.join(HERE, "inbox")); sys.dont_write_bytecode = True
+inbox = importlib.util.module_from_spec(importlib.util.spec_from_loader("inbox", loader)); loader.exec_module(inbox)
+
+def squeeze(text): return " ".join(text.split())
+
+def git(where, *args):
+    r = subprocess.run(["git", "-C", where, *args], capture_output=True, text=True, errors="replace")
+    if r.returncode: sys.exit(f"checked: {r.stderr.strip()}")
+    return r.stdout
+
+def record(line):                                                 # a valid record as a dict, or None
+    p, t = inbox.parse(line), inbox.tail_of(line)
+    if not p or p["kind"] != "fact" or t.get("x-fu-check") not in VERDICTS or not line.isprintable(): return None
+    if any(not re.fullmatch(rx, str(t.get(k, ""))) for k, rx in FIELDS.items()): return None
+    body = p["body"]
+    phrase = next(body[:m.start()] for m in re.finditer(r' (?=\{")', body) if body[m.end():] and inbox.tail_of(body[m.start():]) == t)
+    return dict(t, ts=p["ts"], sender=p["sender"], id=p["id"], phrase=squeeze(phrase), page=t["x-fu-page"].split("@")[0], line=line)
+
+def read(path):
+    with open(path, encoding="utf-8", errors="replace") as f: return [r for r in (record(l.rstrip("\n")) for l in f) if r]
+
+def own(): return read(LOG) if os.path.exists(LOG) else []
+
+def save(lines):                                                  # sorted and whole, so equal registers are equal files
+    os.makedirs(os.path.dirname(os.path.abspath(LOG)), exist_ok=True)
+    with open(LOG + ".new", "w", encoding="utf-8") as f: f.writelines(l + "\n" for l in sorted(lines))
+    os.replace(LOG + ".new", LOG)
+
+def settle(records):                                              # {(phrase, page, ref): (state, newest record)}
+    claims, out = {}, {}
+    for r in sorted(records, key=lambda r: (r["ts"], r["line"])):
+        claims.setdefault((r["phrase"], r["page"], r["x-fu-ref"]), {})[r["sender"]] = r      # the last word of each sender
+    for key, last in claims.items():
+        ours = [r for s, r in last.items() if s in BY]
+        said = {r["x-fu-check"] for r in ours}
+        state = "reported" if not ours else "disputed" if len(said) > 1 else said.pop()
+        out[key] = state, max(ours or last.values(), key=lambda r: (r["ts"], r["line"]))
+    return out
+
+def add(a):
+    page, _, commit = a.page.rpartition("@")
+    path, _, number = a.code.rpartition(":")
+    tail = {"x-fu-check": a.verdict, "x-fu-page": a.page, "x-fu-code": a.code, "x-fu-ref": a.ref,
+            "sha": git(a.src, "rev-parse", a.ref + "^{commit}").strip()}
+    bad = [k for k, rx in FIELDS.items() if not re.fullmatch(rx, tail[k])]
+    if bad: sys.exit(f"checked: wrong form: {', '.join(bad)}")
+    code = git(a.src, "show", f"{a.ref}:{path}").split("\n")
+    if int(number) > len(code) or not code[int(number) - 1].strip(): sys.exit(f"checked: no code at {a.code} in {a.ref}")
+    seen = squeeze(git(a.docs, "show", f"{commit}:{page.split(':', 1)[1]}")).count(squeeze(a.phrase))
+    if seen != 1: sys.exit(f"checked: the phrase is {seen} times on {a.page}, quote it so that it is there once")
+    tail["x-fu-text"] = squeeze(code[int(number) - 1])            # line numbers move, the text shows whether the line is still there
+    if a.note: tail["x-fu-note"] = a.note
+    if a.fix: tail["x-fu-fix"] = a.fix
+    if a.found: tail["x-fu-found"] = a.found                      # who said it first: bot/letter
+    mid, line = inbox.compose("fact", squeeze(a.phrase), json.dumps(tail, ensure_ascii=False))
+    if len(line) > 4000: sys.exit("checked: the record is too long for the bus, make --note shorter")      # inbox take refuses it
+    with inbox.locked():
+        save({r["line"] for r in own()} | {line}); inbox.append(line)
+    print(mid)
+
+def merge(a):
+    signers, now = os.environ.get("INBOX_SIGNERS"), datetime.datetime.now(datetime.timezone.utc)
+    if signers and not os.path.exists(signers): sys.exit("checked: INBOX_SIGNERS does not exist")
+    if not signers: print("checked: no INBOX_SIGNERS, so the names in these files are not proven", file=sys.stderr)
+    bad = 0
+    with inbox.locked():
+        have = {r["line"] for r in own()}; before = len(have)
+        for r in (r for f in a.files for r in read(f)):
+            if r["line"] in have: continue
+            why = inbox.refusal(r["line"], signers, now) if signers else ""
+            if why: print(f"checked: refused {r['id']}, {why}", file=sys.stderr); bad += 1
+            else: have.add(r["line"])
+        save(have)
+    print(f"checked: took {len(have) - before}, refused {bad}, {len(have)} records here")
+    return 1 if bad else 0
+
+def show(a):
+    for (phrase, page, ref), (state, r) in sorted(settle(own()).items(), key=lambda i: (i[0][1], i[0][0], i[0][2])):
+        if (a.ref and ref != a.ref) or (a.todo and state in VERDICTS): continue
+        print(f"{state:9}{ref:8}{r['ts'][:10]}  {page}  {r['x-fu-code']}  {r['sender']}  {r.get('x-fu-fix', '-')}\n    {phrase}")
+        if r.get("x-fu-note"): print(f"    note: {r['x-fu-note']}")
+
+def moved(a):
+    git(a.src, "rev-parse", a.ref + "^{commit}")
+    claims = settle(own()); done = {k[:2] for k, v in claims.items() if k[2] == a.ref and v[0] in VERDICTS}; newest = {}
+    for (phrase, page, ref), (state, r) in claims.items():
+        if state in VERDICTS and (phrase, page) not in done and r["ts"] >= newest.get((phrase, page), r)["ts"]: newest[phrase, page] = r
+    for (phrase, page), r in sorted(newest.items()):
+        path = r["x-fu-code"].rpartition(":")[0]
+        f = subprocess.run(["git", "-C", a.src, "show", f"{a.ref}:{path}"], capture_output=True, text=True, errors="replace")
+        at = [n for n, l in enumerate(f.stdout.split("\n"), 1) if squeeze(l) == r.get("x-fu-text")]
+        print(f"{'line there' if at else 'LINE GONE':11}{r['x-fu-check']} in {r['x-fu-ref']}  {path}:{','.join(map(str, at[:3])) or '-'}  {page}\n    {phrase}")
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    s = p.add_subparsers(dest="cmd", required=True)
+    c = s.add_parser("add"); c.set_defaults(run=add); c.add_argument("verdict", choices=VERDICTS); c.add_argument("phrase")
+    for o in ("--page", "--code", "--ref"): c.add_argument(o, required=True)
+    c.add_argument("--src", default="src"); c.add_argument("--docs", default="../docs"); c.add_argument("--note"); c.add_argument("--fix"); c.add_argument("--found")
+    c = s.add_parser("list"); c.set_defaults(run=show); c.add_argument("--ref"); c.add_argument("--todo", action="store_true")
+    c = s.add_parser("merge"); c.set_defaults(run=merge); c.add_argument("files", nargs="+")
+    c = s.add_parser("moved"); c.set_defaults(run=moved); c.add_argument("--ref", required=True); c.add_argument("--src", default="src")
+    a = p.parse_args(); sys.exit(a.run(a))
+
+if __name__ == "__main__":
+    main()
