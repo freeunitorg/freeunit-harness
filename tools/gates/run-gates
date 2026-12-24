@@ -420,13 +420,12 @@ gate_7() {
 
 # Report-only: the WARN lines go to the terminal and to the log.
 gate_8() {
-    local log="$LOGDIR/g8-shell.log"
+    g8_log="$LOGDIR/g8-shell.log" g8_rc=0
 
-    sh "$HARNESS_GATES/shell_check" "$REPO" >"$log" 2>&1
-    local rc=$?
+    sh "$HARNESS_GATES/shell_check" "$REPO" >"$g8_log" 2>&1 || g8_rc=$?
 
-    cat "$log"
-    [ "$rc" = 0 ] || fail 8 "shell_check exited $rc, see $log"
+    cat "$g8_log"
+    [ "$g8_rc" = 0 ] || fail 8 "shell_check exited $g8_rc, see $g8_log"
 }
 
 for g in 1 2 3 4 5 6 7 8; do
