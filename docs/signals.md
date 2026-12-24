@@ -1,0 +1,71 @@
+# Signals: fixed lines in place of model time
+
+A script looks at pull requests and machines and writes a short line when something changed. A model wakes only for a line
+that needs reading or judgement, and the maintainer only for a decision. The lines are messages of the bus
+([agent-messages.md](agent-messages.md)), so there is no second protocol: a signal is a `fact` with fixed text and the
+keys below in its json tail.
+
+    2026-12-24T02:27:33Z watcher@sh fact 52d303 PR 1138: CI is green {"x-fu-signal":"ci-green","x-fu-who":"script","pr":1138,"sha":"<40 hex>"}
+
+| Key | Meaning |
+|---|---|
+| `x-fu-signal` | the name, one of `tools/signals.json` |
+| `x-fu-who` | who answers: `script`, `agent` or `maintainer` |
+| `pr`, `issue`, `box`, `x-fu-release` | what it is about; `box` is a role, never a host name |
+| `sha` | the head it is true for; on another head it says nothing |
+| `x-fu-by` | the reviewer |
+| `x-fu-job` | the job of `tools/bench_slot.py` |
+
+## Rules
+
+- **Once.** A signal is written when the state of its topic changes. The log is the only memory, so a second round right
+  after the first writes nothing.
+- **A script never judges prose.** A review counts as clean only with a written `Blockers: 0`, from a member, for the head
+  of now. Any other review of the head becomes `review-new`, for an agent.
+- **Unknown is not green.** Runs that wait or were made less than three minutes ago give no signal. A cancelled run gives
+  `ci-stuck`. When GitHub does not answer, the round writes nothing.
+- **A signal is no permission.** `ready` says that the checks are done. The one who merges reads the pull request again.
+- No title, comment or login goes into the log: strangers write those, and agents read the log.
+
+## Use
+
+```sh
+export INBOX_SENDER=watcher@sh
+tools/signals pr freeunitorg/freeunit 1.37.4 --candidate 1138 --gate DeepSeek    # one round
+tools/signals box lab --root /srv/bench                                          # on a machine, one round
+tools/signals todo agent                                                         # what waits for an agent now
+tools/inbox ack 52d303 "read, no blocker"                                        # takes it off that list
+tools/signals state                                                              # JSON for a page
+```
+
+One round over 16 pull requests takes about 60 requests and 6 seconds. That needs a read-only token: without one GitHub
+allows 60 requests an hour.
+
+## Several machines
+
+Each machine keeps its own `run/inbox/bus.log`. One machine that is always on keeps the common one. Every machine signs
+its lines with a key of its own and sends them there; sending the same lines twice does no harm.
+
+```sh
+# on a machine; the key stays there
+ssh-keygen -t ed25519 -N '' -f run/inbox/key
+INBOX_SENDER=lab@sh INBOX_KEY=run/inbox/key tools/signals box lab --root /srv/bench
+grep x-fu-signal run/inbox/bus.log | tail -n 200 | ssh journal
+
+# on the machine with the common log: one line per sender in INBOX_SIGNERS, no wildcards
+lab@sh namespaces="fu-bus" ssh-ed25519 AAAA...
+# and in authorized_keys of an own user, so that the key can do nothing else
+restrict,command="INBOX_SIGNERS=/etc/fu-bus/signers INBOX_LOG=/var/lib/fu-bus/bus.log /opt/harness/tools/inbox take" ssh-ed25519 AAAA...
+```
+
+`take` refuses a line without a signature, with the signature of another sender, about another machine than the
+sender's, or from the future. The signature covers the whole line. It proves which key wrote it, not that it is true.
+
+`tools/relay` (pull request 40) stays for work between people and agents on public issues. The state of machines does not go there.
+
+## Limits
+
+- Polling. A machine that is off or cut off sends nothing, and nobody notices: a sign of life is not built yet.
+- An old signed line that was removed from the common log would be taken again.
+- `released` follows the GitHub release. The container images are not checked here.
+- The findings of review bots that sit in review threads are not read.

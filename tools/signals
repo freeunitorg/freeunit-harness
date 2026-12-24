@@ -1,0 +1,253 @@
+#!/usr/bin/env python3
+"""signals -- plain rules in place of a model: turn the state of pull requests and machines into fixed lines on the bus.
+
+  signals pr <owner/repo> <milestone> [--candidate N] [--gate REVIEWER] [--facts FILE] [--from TIME]
+                                        one round over the pull requests of a milestone; writes and prints what changed
+  signals box <role> [--root DIR]       one round over this machine: lock, disk and last job of tools/bench_slot.py
+  signals todo <script|agent|maintainer>   what waits for that reader now
+  signals state                         the state that follows from the log, as JSON
+
+Every signal is a line of tools/inbox. The names, their texts and who answers are in tools/signals.json. A signal is
+written once, when the state of its topic changes: the log itself is the memory, there is no other state file.
+Nothing is written on GitHub. No title, no comment text and no login goes into the log. Page: docs/signals.md.
+
+  --candidate N   the pull request that carries the release; it does not count as an open item
+  --gate NAME     the reviewer whose clean review of the head "ready" needs, for example DeepSeek (default: any)
+  --facts FILE    what GitHub does not show: {"yes": {"N": ...}, "hold": {"N": ...}, "nodsh": {"N": ...}}
+                  yes: the maintainer approved the merge; hold: never ready; nodsh: needs no review by the gate
+  --from TIME     first round only: also tell the merges since that time (default: none)
+
+Reads GitHub with `gh api` (SIGNALS_GH). The log is the one of tools/inbox (INBOX_LOG). SIGNALS_NOW sets "now" (tests).
+Exit 2 on a usage error, 1 when GitHub or the machine cannot be read: then this round wrote nothing."""
+import argparse, datetime, importlib.machinery, importlib.util, json, os, re, subprocess, sys, time
+from concurrent.futures import ThreadPoolExecutor
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.dont_write_bytecode = True
+_loader = importlib.machinery.SourceFileLoader("inbox", os.path.join(HERE, "inbox"))
+inbox = importlib.util.module_from_spec(importlib.util.spec_from_loader("inbox", _loader)); _loader.exec_module(inbox)
+with open(os.path.join(HERE, "signals.json"), encoding="utf-8") as f: NAMES = json.load(f)["signals"]
+GH = os.environ.get("SIGNALS_GH", "gh").split()
+KEY = "x-fu-signal"
+SETTLE = 180                                  # seconds after the newest CI run was made: more runs may still appear
+TRUSTED = ("OWNER", "MEMBER", "COLLABORATOR")
+REVIEWERS = ("DeepSeek", "Fable", "Codex", "Gemini", "Opus", "Sonnet", "Haiku")
+# "review of `5790cf36`", "at the current head 5790cf36", "Head SHA reviewed: 5790cf36..."
+READ = re.compile(r"\b(?:of|at|head|reviewed:)\s+[`*]*([0-9a-f]{7,40})\b", re.I)
+BLOCKERS = re.compile(r"\bBlockers:\**\s*(\d+)\b", re.I)
+
+def die(msg): print("signals: " + msg, file=sys.stderr); sys.exit(1)
+def stamp(t): return t.strftime("%Y-%m-%dT%H:%M:%SZ")
+def when(s): return datetime.datetime.strptime(s, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=datetime.timezone.utc)
+def now(): return when(os.environ["SIGNALS_NOW"]) if os.environ.get("SIGNALS_NOW") else datetime.datetime.now(datetime.timezone.utc)
+
+def gh(path, missing=False):
+    for _ in range(3):
+        r = subprocess.run(GH + ["api", path], capture_output=True, text=True)
+        if not r.returncode: return json.loads(r.stdout)
+        if missing and "HTTP 404" in r.stderr: return None
+    die(f"gh api {path}: {r.stderr.strip()[:200]}")
+
+def pages(path, key=None):
+    out, page = [], 1
+    while True:                                          # plain pages: --paginate can stop early without a word
+        r = gh(f"{path}{'&' if '?' in path else '?'}per_page=100&page={page}")
+        part = r[key] if key else r
+        out += part
+        if len(part) < 100: return out
+        page += 1
+
+# ---- the log ----
+def log():
+    """The signals of the log, oldest first."""
+    out = []
+    for line in inbox.read_log():
+        t = inbox.tail_of(line)
+        if t.get(KEY) in NAMES: out.append(dict(t, line=line, **{k: inbox.parse(line)[k] for k in ("ts", "id")}))
+    return out
+
+def topic(name, t):
+    """Two signals of one topic replace each other: green and red CI of one pull request, a busy and a free machine."""
+    what = NAMES[name]["topic"]
+    return (t.get("pr") or t.get("issue") or t.get("box") or t.get("x-fu-release"), what, t.get("x-fu-by", "") if what == "review" else "")
+
+def last(signals):
+    """topic -> its newest signal. A new head makes the CI and the reviews of the old one void."""
+    held = {}
+    for s in signals:
+        held[topic(s[KEY], s)] = s
+        if s[KEY] == "pushed":
+            for k in [k for k in held if k[0] == s["pr"] and k[1] in ("ci", "review")]: del held[k]
+    return held
+
+class Round:
+    """Collects the signals of one round. Nothing is written before the whole round has been read."""
+    def __init__(self): self.held, self.new = last(log()), []
+
+    def tell(self, name, tail, who=None, same=("sha",)):
+        """Tell the signal unless it is what the topic says already. same: the keys that must be equal for that."""
+        old, tail = self.held.get(topic(name, tail)), {KEY: name, "x-fu-who": who or NAMES[name]["who"], **tail}
+        if old and old[KEY] == name and all(old.get(k) == tail.get(k) for k in same): return
+        subject = f"PR {tail['pr']}" if "pr" in tail else f"issue {tail['issue']}" if "issue" in tail else tail.get("box") or tail["x-fu-release"]
+        self.new.append((f"{subject}: {NAMES[name]['text']}" + (f" ({tail['x-fu-by']})" if "x-fu-by" in tail else ""), tail))
+        self.held[topic(name, tail)] = tail
+
+    def write(self):
+        for text, tail in self.new:
+            _, line = inbox.compose("fact", text, json.dumps(tail, separators=(",", ":")), stamp(now()))
+            inbox.append(line); print(line)
+
+# ---- pull requests ----
+def ci(repo, sha):
+    """('ci-green' | 'ci-red' | 'ci-stuck' | None, number of workflows). The newest run of a workflow counts."""
+    new = {}
+    for r in pages(f"repos/{repo}/actions/runs?head_sha={sha}", "workflow_runs"):
+        k = (r["workflow_id"], r["event"])
+        if k not in new or r["run_number"] > new[k]["run_number"]: new[k] = r
+    runs = [r for r in new.values() if r["conclusion"] != "skipped"]
+    if not runs or max(when(r["created_at"]) for r in runs) > now() - datetime.timedelta(seconds=SETTLE): return None, 0
+    if any(r["conclusion"] in ("failure", "timed_out", "startup_failure") for r in runs): return "ci-red", len(runs)
+    if any(r["status"] != "completed" and r["conclusion"] != "action_required" for r in runs): return None, 0
+    if all(r["conclusion"] in ("success", "neutral") for r in runs): return "ci-green", len(runs)
+    return "ci-stuck", len(runs)                         # cancelled, or it waits for an approval: nobody continues it
+
+def reviews(comments, sha):
+    """reviewer -> signal, from the newest comment of each reviewer that names this head. Only a written "Blockers: N" is a
+    verdict. Everything else is prose, which a script must not judge: it becomes review-new for an agent."""
+    out = {}
+    for c in comments:
+        head = c["body"][:400]
+        if c["author_association"] not in TRUSTED or not re.search(r"\breview", head, re.I): continue
+        if not any(sha.startswith(m.lower()) for m in READ.findall(head)): continue
+        at = {n: m.start() for n in REVIEWERS if (m := re.search(rf"\b{n}\b", head))}
+        n = BLOCKERS.search(c["body"][:1500])
+        out[min(at, key=at.get) if at else "other"] = "review-new" if not n else "review-blocker" if int(n[1]) else "review-clean"
+    return out
+
+def read_pr(repo, n):
+    p = gh(f"repos/{repo}/pulls/{n}")
+    if p["state"] == "open" and p["mergeable"] is None:   # GitHub works it out after the first question
+        time.sleep(float(os.environ.get("SIGNALS_WAIT", "3"))); p = gh(f"repos/{repo}/pulls/{n}")
+    if p["state"] == "open": p["ci"], p["reviews"] = ci(repo, p["head"]["sha"]), reviews(pages(f"repos/{repo}/issues/{n}/comments"), p["head"]["sha"])
+    return p
+
+def cmd_pr(a):
+    if not re.fullmatch(r"[\w.-]+/[\w.-]+", a.repo): sys.exit("signals: want owner/repo")
+    facts = {}
+    if a.facts:
+        with open(a.facts, encoding="utf-8") as f: facts = json.load(f)
+    fact = lambda kind, n: str(n) in facts.get(kind, {})
+    with inbox.locked():
+        r = Round()
+        stone = next((m for m in pages(f"repos/{a.repo}/milestones?state=all") if m["title"] == a.milestone), None)
+        if not stone: die(f"no milestone {a.milestone}")
+        items = {i["number"]: i for i in pages(f"repos/{a.repo}/issues?milestone={stone['number']}&state=all")}
+        known = {k[0] for k, s in r.held.items() if k[1] == "life" and s[KEY] == "opened"}
+        first = not any(k[1] == "life" for k in r.held)
+        for n in known - set(items): items[n] = dict(gh(f"repos/{a.repo}/issues/{n}"), left=True)
+        want = [n for n, i in sorted(items.items()) if i["state"] == "open" or n in known or (first and a.since and "pull_request" in i
+                and (i["pull_request"].get("merged_at") or "") >= a.since) or (not first and (i["closed_at"] or "") >= oldest(r))]
+        with ThreadPoolExecutor(6) as ex:
+            prs = dict(zip(want, ex.map(lambda n: read_pr(a.repo, n) if "pull_request" in items[n] else None, want)))
+        for n in want:
+            if prs[n]: tell_pr(r, a, n, prs[n], items[n], fact)
+            else: r.tell("left-milestone" if items[n].get("left") and items[n]["state"] == "open" else "opened" if items[n]["state"] == "open" else "closed", {"issue": n}, same=())
+        tag = gh(f"repos/{a.repo}/releases/tags/{a.milestone}", missing=True)
+        if tag and not tag["draft"]: r.tell("released", {"x-fu-release": a.milestone}, same=())
+        r.write()
+
+def oldest(r):
+    """An item that was opened and closed between two rounds is still told: look back to the first signal of the log."""
+    return min((s["ts"] for s in r.held.values() if "ts" in s), default="9")
+
+def tell_pr(r, a, n, p, item, fact):
+    sha = p["head"]["sha"]; me = {"pr": n, "sha": sha}
+    life = r.held.get((n, "life", ""))
+    if p["state"] != "open":
+        r.tell("merged" if p["merged_at"] else "closed", {**me, "x-fu-at": p["merged_at"] or p["closed_at"]}, same=()); return
+    if item.get("left"): r.tell("left-milestone", me, same=()); return
+    if not life or life[KEY] != "opened": r.tell("opened", me, same=())
+    head = r.held.get((n, "head", "")) or life
+    if head and head["sha"] != sha:
+        r.tell("pushed", me)
+        for k in [k for k in r.held if k[0] == n and k[1] in ("ci", "review")]: del r.held[k]
+    name, runs = p["ci"]
+    if name: r.tell(name, {**me, "x-fu-n": runs})
+    for by, verdict in sorted(p["reviews"].items()): r.tell(verdict, {**me, "x-fu-by": by})
+    if p["mergeable"] is False: r.tell("conflict", me, same=())
+    elif p["mergeable"] and r.held.get((n, "merge", ""), {}).get(KEY) == "conflict": r.tell("conflict-gone", me, same=())
+    if n == a.candidate or p["mergeable"] is None: return
+    gate = [v for by, v in p["reviews"].items() if by == a.gate or not a.gate]
+    ok = (name == "ci-green" and p["mergeable"] and not p["draft"] and "review-blocker" not in p["reviews"].values()
+          and ("review-clean" in gate or fact("nodsh", n)) and not fact("hold", n))
+    if ok: r.tell("ready", me, who="agent" if fact("yes", n) else None, same=("sha", "x-fu-who"))
+    elif r.held.get((n, "ready", ""), {}).get(KEY) == "ready": r.tell("not-ready", me, same=())
+
+# ---- a machine ----
+def cmd_box(a):
+    if not re.fullmatch(r"[a-z][a-z0-9-]{0,20}", a.role): sys.exit("signals: a machine is named by its role, for example lab")
+    lock = os.environ.get("BENCH_LOCK") or "/tmp/fu-bench.lock"
+    with inbox.locked():
+        r = Round(); me = {"box": a.role}
+        r.tell("busy" if os.path.isdir(lock) else "free", me, same=())
+        if a.root:
+            try:
+                with open(os.path.join(a.root, "bench-root.json"), encoding="utf-8") as f: floor = size(str(json.load(f)["floor"]))
+            except (OSError, ValueError, KeyError) as e: die(f"{a.root}: {type(e).__name__}")
+            s = os.statvfs(a.root); left = s.f_bavail * s.f_frsize
+            low = r.held.get((a.role, "disk", ""), {}).get(KEY) == "disk-low"
+            if left < floor: r.tell("disk-low", me, same=())
+            elif low and left > floor * 1.1: r.tell("disk-ok", me, same=())     # 10% more, so that it does not flip
+            jobs = os.path.join(a.root, "jobs")
+            old, ended = r.held.get((a.role, "job", ""), {}).get("x-fu-job", ""), []
+            for job in sorted(os.listdir(jobs)) if os.path.isdir(jobs) else ():
+                try:
+                    with open(os.path.join(jobs, job, "out", "job.json"), encoding="utf-8") as f: j = json.load(f)
+                except (OSError, ValueError):
+                    if os.path.isdir(lock) or not os.path.isdir(os.path.join(jobs, job, "out")): continue   # it still runs
+                    j = {"exit": "killed", "stopped": ""}         # no result and no lock: the job was killed
+                if job > old: ended.append((job, "job-failed" if j["exit"] or j["stopped"] else "job-done"))
+            for job, name in ended if old else ended[-1:]: r.tell(name, {**me, "x-fu-job": job}, same=("x-fu-job",))
+        r.write()
+
+def size(text):
+    m = re.fullmatch(r"(\d+(?:\.\d+)?)([KMGT]?)", text.strip().upper().rstrip("B").rstrip("I"))
+    if not m: raise ValueError(text)
+    return float(m[1]) * 1024 ** " KMGT".index(m[2] or " ")
+
+# ---- readers ----
+def live(held):
+    """The newest signal of each topic, without the pull requests that are finished."""
+    gone = {k[0] for k, s in held.items() if k[1] == "life" and s[KEY] != "opened"}
+    return [s for k, s in held.items() if k[0] not in gone or k[1] == "life"]
+
+def cmd_todo(a):
+    acked = {inbox.tail_of(l).get("re") for l in inbox.read_log() if inbox.parse(l)["kind"] == "ack"}
+    for s in live(last(log())):
+        if s["x-fu-who"] == a.who and s["id"] not in acked: print(s["line"])
+
+def cmd_state(_):
+    signals, items, boxes, release = log(), {}, {}, {}
+    for (subject, what, by), s in last(signals).items():
+        if "pr" in s or "issue" in s:
+            o = items.setdefault(str(subject), {})
+            if what == "review": o.setdefault("reviews", {})[by] = s[KEY]
+            else: o[what] = s[KEY]
+            if s.get("sha") and what in ("life", "head"): o["sha"] = s["sha"] if what == "head" or "sha" not in o else o["sha"]
+            if what == "ci": o["runs"] = s["x-fu-n"]
+        elif "box" in s: boxes.setdefault(subject, {})[what] = s[KEY]
+        else: release.setdefault(subject, {})[what] = s[KEY]
+    news = [{"t": s["ts"], "s": s[KEY], "who": s["x-fu-who"], **{k: s[k] for k in ("pr", "issue", "box") if k in s},
+             **({"by": s["x-fu-by"]} if "x-fu-by" in s else {})} for s in signals]
+    print(json.dumps({"format": "fu-signals/1", "items": items, "boxes": boxes, "releases": release, "news": news}, indent=1))
+
+def main():
+    p = argparse.ArgumentParser(prog="signals", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = p.add_subparsers(dest="cmd", required=True)
+    c = sub.add_parser("pr"); c.set_defaults(run=cmd_pr); c.add_argument("repo"); c.add_argument("milestone")
+    c.add_argument("--candidate", type=int); c.add_argument("--gate"); c.add_argument("--facts"); c.add_argument("--from", dest="since")
+    c = sub.add_parser("box"); c.set_defaults(run=cmd_box); c.add_argument("role"); c.add_argument("--root")
+    c = sub.add_parser("todo"); c.set_defaults(run=cmd_todo); c.add_argument("who", choices=("script", "agent", "maintainer"))
+    sub.add_parser("state").set_defaults(run=cmd_state)
+    a = p.parse_args(); a.run(a)
+
+if __name__ == "__main__": main()

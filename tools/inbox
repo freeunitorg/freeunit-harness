@@ -2,11 +2,14 @@
 """inbox -- the agent message bus: one line per message in run/inbox/bus.log. Format: docs/agent-messages.md.
   inbox send <kind> <text...> [--json '{"k":"v"}'] [--task <id>]     kinds: fact request ack finding claim
   inbox tail [N]  |  inbox since <id|ISO-timestamp>  |  inbox ack <id> [text]
+  inbox take            read bus lines of another machine from stdin; keep the new ones that are signed by a known sender
 Sender comes from INBOX_SENDER (role@tool, e.g. orchestrator@claude). When it is unset, the sender is agent@claude
 inside a Claude Code session (CLAUDE_CODE_SESSION_ID is set), else <USER>@sh. Log path from INBOX_LOG.
 --task adds "task":"<id>" to the tail and appends the same line to that task file (tools/task, docs/task-ledger.md).
+INBOX_KEY=<private ssh key> signs each line that is sent ("sig" in the tail). INBOX_SIGNERS=<file> names the known
+senders for take, in the format of ssh-keygen's allowed_signers. take exits 1 when it refused a line.
 A usage error exits 2. A bus line that does not parse is skipped with one warning on stderr."""
-import datetime, hashlib, importlib.machinery, importlib.util, json, os, re, sys
+import datetime, fcntl, hashlib, importlib.machinery, importlib.util, json, os, re, subprocess, sys, tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 LOG = os.environ.get("INBOX_LOG") or os.path.join(HERE, "..", "run", "inbox", "bus.log")
 KINDS = ("fact", "request", "ack", "finding", "claim")
@@ -24,6 +27,58 @@ def sender():
     if os.environ.get("CLAUDE_CODE_SESSION_ID"): return "agent@claude"     # keeps user names off the bus
     return f"{os.environ.get('USER', 'agent')}@sh"
 
+SIG = re.compile(r',"sig":"([A-Za-z0-9+/=]+)"\}$')
+ARMOR = "-----BEGIN SSH SIGNATURE-----\n%s\n-----END SSH SIGNATURE-----\n"
+
+def tail_of(line):                                                # the json tail of a line, or {}
+    for m in re.finditer(r' (?=\{")', line):
+        try: t = json.loads(line[m.end():])
+        except ValueError: continue
+        return t if isinstance(t, dict) else {}
+    return {}
+
+def sign(line):                                                   # the signature covers the whole line, also time, sender and id
+    key = os.environ.get("INBOX_KEY")
+    if not key: return line
+    line = line.rstrip()
+    if not tail_of(line): line += ' {"signed":1}'
+    r = subprocess.run(["ssh-keygen", "-q", "-Y", "sign", "-n", "fu-bus", "-f", key], input=line, capture_output=True, text=True)
+    if r.returncode: sys.exit(f"inbox: cannot sign: {r.stderr.strip()}")
+    return line[:-1] + ',"sig":"%s"}' % "".join(r.stdout.split("\n")[1:-2])
+
+def refusal(line, signers, now):                                  # why take does not accept this line, or ""
+    p, sig = parse(line), SIG.search(line)
+    if not p or not LINE.match(line) or not line.isprintable() or len(line) > 4000: return "not a bus line"
+    if not sig: return "no signature"
+    with tempfile.NamedTemporaryFile("w") as f:
+        f.write(ARMOR % sig.group(1)); f.flush()
+        r = subprocess.run(["ssh-keygen", "-q", "-Y", "verify", "-n", "fu-bus", "-f", signers, "-I", p["sender"], "-s", f.name],
+                           input=line[:sig.start()] + "}", capture_output=True, text=True)
+    if r.returncode: return f"the signature is not from {p['sender']}"
+    if p["ts"] > (now + datetime.timedelta(minutes=10)).strftime("%Y-%m-%dT%H:%M:%SZ"): return "written in the future"
+    box = tail_of(line).get("box")
+    if box and box != p["sender"].split("@")[0]: return f"{p['sender']} speaks for another machine: {box}"
+    return ""
+
+def take(source):                                                 # copy the lines of another machine; a line that is here already is skipped
+    signers = os.environ.get("INBOX_SIGNERS")
+    if not signers or not os.path.exists(signers): usage("take needs INBOX_SIGNERS")
+    now, bad, n = datetime.datetime.now(datetime.timezone.utc), 0, 0
+    with locked():
+        here = set(read_log())
+        for l in source:
+            l = l.rstrip("\n")
+            if not l.strip() or l in here: continue
+            why = refusal(l, signers, now)
+            if why: print(f"inbox: refused, {why}: {ascii(l[:60])}", file=sys.stderr); bad += 1
+            else: append(l); here.add(l); n += 1
+    print(f"inbox: took {n}, refused {bad}")
+    return 1 if bad else 0
+
+def locked():                                                     # one writer at a time for "read the log, then append"
+    os.makedirs(os.path.dirname(os.path.abspath(LOG)), exist_ok=True)
+    f = open(LOG + ".lock", "w"); fcntl.flock(f, fcntl.LOCK_EX); return f
+
 def compose(kind, text, tail=None, ts=None):                       # validate one message; return (id, line)
     if kind not in KINDS: sys.exit(f"kind must be one of {KINDS}")
     try:
@@ -33,10 +88,10 @@ def compose(kind, text, tail=None, ts=None):                       # validate on
     if not (text + (tail or "")).isprintable(): sys.exit("printable characters only: no tab, carriage return or other control character")
     ts = ts or datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"); who = sender()
     mid = hashlib.sha256(f"{ts} {who} {text}{os.getpid()}".encode()).hexdigest()[:6]
-    return mid, f"{ts} {who} {kind} {mid} {text}" + (f" {tail}" if tail else "")
+    return mid, sign(f"{ts} {who} {kind} {mid} {text}" + (f" {tail}" if tail else ""))
 
 def append(line):
-    os.makedirs(os.path.dirname(LOG), exist_ok=True)
+    os.makedirs(os.path.dirname(os.path.abspath(LOG)), exist_ok=True)
     with open(LOG, "a") as f: f.write(line + "\n")
 
 def load_tool(name):                                              # a sibling tool has no .py suffix; load it without running its main
@@ -93,7 +148,10 @@ def main(argv):
     elif cmd == "tail":
         if len(args) > 1 or (args and not re.fullmatch(r"[1-9][0-9]*", args[0])): usage("tail takes one positive number")
         for l in read_log()[-int(args[0] if args else 20):]: print(l)
-    else: usage(f"unknown command {cmd!r}; commands: send tail since ack")
+    elif cmd == "take":
+        if args: usage("take reads stdin and takes no argument")
+        sys.exit(take(sys.stdin))
+    else: usage(f"unknown command {cmd!r}; commands: send tail since ack take")
 
 if __name__ == "__main__":
     main(sys.argv[1:])
