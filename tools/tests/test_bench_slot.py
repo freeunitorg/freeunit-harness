@@ -115,7 +115,8 @@ class BenchSlot(unittest.TestCase):
 
     def test_killed_run_is_cleaned_up_by_the_next(self):
         # The daemon has no trace of the job in its environment, like unitd.
-        p = self.start(f"cp $(command -v sleep) s; env -i setsid ./s 300 & "
+        # The copy keeps its name: in uutils (Ubuntu 26.04) that name selects the tool.
+        p = self.start(f"cp $(command -v sleep) sleep; env -i setsid ./sleep 300 & "
                        f"echo $! >{self.tmp}/pid; sleep 300")
         self.until(lambda: os.path.exists(self.tmp + "/pid") and self.pid())
         time.sleep(0.3)
