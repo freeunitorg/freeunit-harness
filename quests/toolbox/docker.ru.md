@@ -1,6 +1,8 @@
 # Квест: Docker
 
-*[In English](docker.md) · [Все инструменты](README.ru.md)*
+[English](docker.md) · Русский · [Español](docker.es.md) · [Deutsch](docker.de.md) · [Français](docker.fr.md) · [Українська](docker.uk.md)
+
+[Все инструменты](README.ru.md)
 
 Docker запускает программу в отдельной коробке, она называется контейнером. Саму программу
 вы не ставите, а когда коробку выбросили, от неё ничего не остаётся. В этом квесте вы

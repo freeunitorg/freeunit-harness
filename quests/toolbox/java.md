@@ -1,6 +1,8 @@
 # Quest: Java
 
-*[По-русски](java.ru.md) · [All tools](README.md)*
+English · [Русский](java.ru.md) · [Español](java.es.md) · [Deutsch](java.de.md) · [Français](java.fr.md) · [Українська](java.uk.md)
+
+[All tools](README.md)
 
 Some of our tools are written in Java. The most interesting one is TLA+: it takes a
 small model of the server and tries every order in which things can happen. In this quest

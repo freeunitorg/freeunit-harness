@@ -1,6 +1,8 @@
 # Quest: Python
 
-*[По-русски](python.ru.md) · [All tools](README.md)*
+English · [Русский](python.ru.md) · [Español](python.es.md) · [Deutsch](python.de.md) · [Français](python.fr.md) · [Українська](python.uk.md)
+
+[All tools](README.md)
 
 The helper programs of this project are written in Python. In this quest you install it,
 and with one command you become a web server yourself.

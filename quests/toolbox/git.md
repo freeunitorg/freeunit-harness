@@ -1,6 +1,8 @@
 # Quest: git
 
-*[По-русски](git.ru.md) · [All tools](README.md)*
+English · [Русский](git.ru.md) · [Español](git.es.md) · [Deutsch](git.de.md) · [Français](git.fr.md) · [Українська](git.uk.md)
+
+[All tools](README.md)
 
 git copies a project to your computer and remembers every change in it. In this quest you
 install it and bring this very page home.

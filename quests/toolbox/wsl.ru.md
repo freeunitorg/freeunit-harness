@@ -1,6 +1,8 @@
 # Квест: WSL, Linux внутри Windows
 
-*[In English](wsl.md) · [Все инструменты](README.ru.md)*
+[English](wsl.md) · Русский · [Español](wsl.es.md) · [Deutsch](wsl.de.md) · [Français](wsl.fr.md) · [Українська](wsl.uk.md)
+
+[Все инструменты](README.ru.md)
 
 Большинство серверов в мире работает на Linux, и FreeUnit тоже. WSL даёт вам настоящий
 Linux в окне вашей Windows. Сама Windows остаётся как была. Этот квест только для Windows.

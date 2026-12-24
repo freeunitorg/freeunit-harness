@@ -1,6 +1,8 @@
 # Quest: Docker
 
-*[По-русски](docker.ru.md) · [All tools](README.md)*
+English · [Русский](docker.ru.md) · [Español](docker.es.md) · [Deutsch](docker.de.md) · [Français](docker.fr.md) · [Українська](docker.uk.md)
+
+[All tools](README.md)
 
 Docker runs a program in its own box, called a container. You do not install the program
 itself, and when you throw the box away, nothing is left of it. In this quest you

@@ -1,6 +1,8 @@
 # Квест: Python
 
-*[In English](python.md) · [Все инструменты](README.ru.md)*
+[English](python.md) · Русский · [Español](python.es.md) · [Deutsch](python.de.md) · [Français](python.fr.md) · [Українська](python.uk.md)
+
+[Все инструменты](README.ru.md)
 
 Вспомогательные программы проекта написаны на Python. В этом квесте вы поставите его и
 одной командой сами станете веб-сервером.

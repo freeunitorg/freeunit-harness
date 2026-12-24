@@ -1,6 +1,6 @@
 # Your machine helps
 
-*[По-русски](README.ru.md)*
+English · [Русский](README.ru.md) · [Español](README.es.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [Українська](README.uk.md)
 
 Your computer can check FreeUnit for real. One command looks at what is
 installed and offers the jobs that fit. This is a first trial with four jobs.

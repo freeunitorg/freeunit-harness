@@ -1,6 +1,6 @@
 # Toolbox: put the tools on your computer
 
-*[По-русски](README.ru.md)*
+English · [Русский](README.ru.md) · [Español](README.es.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [Українська](README.uk.md)
 
 Short quests, one for each tool. Each one installs a tool, proves that it works, and
 gives you something small to do with it. Take them in any order, and only when another

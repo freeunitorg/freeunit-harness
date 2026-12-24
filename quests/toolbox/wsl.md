@@ -1,6 +1,8 @@
 # Quest: WSL, a Linux inside Windows
 
-*[По-русски](wsl.ru.md) · [All tools](README.md)*
+English · [Русский](wsl.ru.md) · [Español](wsl.es.md) · [Deutsch](wsl.de.md) · [Français](wsl.fr.md) · [Українська](wsl.uk.md)
+
+[All tools](README.md)
 
 Most servers of the world run on Linux, and FreeUnit does too. WSL gives you a real Linux in
 a window of your Windows. Your Windows stays as it is. This quest is for Windows only.
