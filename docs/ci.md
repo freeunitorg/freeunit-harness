@@ -8,6 +8,10 @@ The workflow is `.github/workflows/ci.yml`. It runs on every pull request and on
 every push to `main`. Each job calls an entry point that also runs on your
 machine, so you can run the same check before you push.
 
+A second workflow, `.github/workflows/your-machine.yml`, runs the job of
+[quests/your-machine](../quests/your-machine/README.md) on Linux, macOS and Windows.
+It starts on a pull request that changes that quest, and once a week.
+
 ## Jobs
 
 | Job | Command | What fails it |
