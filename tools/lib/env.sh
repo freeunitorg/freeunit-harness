@@ -16,7 +16,8 @@
 # keeps its value. The file never overrides it.
 #
 # Keys: the names in LAB_KEYS, plus any ROLE_HOST name (an extra host role
-# for tools/hosts). Any other key is a warning on stderr and is ignored.
+# for tools/hosts) and ROLE_BENCH_DIR, ROLE_BENCH_IMAGE, ROLE_BENCH_PHP
+# (tools/release-bench.py). Any other key is a warning on stderr and is ignored.
 # With --strict it is an error instead (exit status 2 from lab_env_load).
 #
 # Functions:
@@ -36,15 +37,18 @@ LAB_KEYS="PERF_HOST SSH_USER REMOTE_WORKDIR CLAIM_DIR LAB_IMAGE OHA REPO_URL
 SERVER_CPUS LOAD_CPUS DB_CPUS PERF_WINDOW GOVERNOR LAB_DOCKER_HOST SHORT_JOB_MIN
 IDLE_MAX_PCT WAIT_MAX_MIN LEGACY_CLAIM_MAX_H BUILD_JOBS LAB_RESULTS
 BUILD_HOST ALPINE_HOST INFER_HOST BOT_HOST BUILD_ROOT BUILD_CACHE
-ALPINE_BUILD_IMAGE UNIT_REPO UNIT_BUILD_M32 ALPINE_M32_IMAGE"
+ALPINE_BUILD_IMAGE UNIT_REPO UNIT_BUILD_M32 ALPINE_M32_IMAGE
+RELEASE_BENCH_ROLES"
 
 : "${LAB_HARNESS:=$(cd "$(dirname "${BASH_SOURCE:-$0}")/../.." 2>/dev/null && pwd)}"
 LAB_ENV=${LAB_ENV:-$LAB_HARNESS/run/lab.env}
 
-# _lab_known KEY: true when KEY is a documented key or a ROLE_HOST name.
+# _lab_known KEY: true when KEY is a documented key, a ROLE_HOST name, or a
+# ROLE_BENCH_* setting of tools/release-bench.py.
 _lab_known() {
     case " $LAB_KEYS " in *[[:space:]]"$1"[[:space:]]*) return 0 ;; esac
     case $1 in [A-Z]*_HOST) return 0 ;; esac
+    case $1 in [A-Z]*_BENCH_DIR|[A-Z]*_BENCH_IMAGE|[A-Z]*_BENCH_PHP) return 0 ;; esac
     return 1
 }
 
