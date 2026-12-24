@@ -1,6 +1,6 @@
 # First evening: look inside a server
 
-*[По-русски](README.ru.md)*
+English · [Русский](README.ru.md) · [Español](README.es.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [Українська](README.uk.md)
 
 Three short quests for someone who has never looked inside a server. You will watch
 a request travel, start FreeUnit with your own page, then break its settings and
