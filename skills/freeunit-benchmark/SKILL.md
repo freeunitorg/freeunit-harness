@@ -72,10 +72,19 @@ nearly went into a release report before anyone checked — see
 
 ## References
 
+- [`references/guide.md`](references/guide.md) — end-to-end guide to
+  `freeunit-harness` and benchmarking: overview, cell architecture, preflight
+  (`tools/doctor`) and benchmark commands, reading JSONL / `epx-fit.py` /
+  `perf-compare.py` results, and references to host `sysctl` tuning, PR #810,
+  and PR #809.
 - `docs/perf/perf-lab.md` (from the repository root): the perf lab:
   `tools/perf-job.sh <job>` runs a claimed, idle-gated A/B with its own null
   phase on the perf box, and `tools/perf-compare.py` prints the verdict.
   Use it for any per-request cost claim that small models must be able to rerun.
+- `docs/perf/scaling-kit.md` (from the repository root): the router-thread
+  scaling kit, `tools/perf-lab/scaling/run.sh`. Interleaved sweeps over
+  listen_threads, mutex calls per request from two shim snapshots, perf c2c,
+  and the traps: clock drift, loadgen-bound cells, one-run pairs.
 - [`references/methodology.md`](references/methodology.md) — the scenario
   matrix, the knobs, and how to read RPS against CPU-per-request.
 - [`references/startup.md`](references/startup.md) — `tools/bench-startup.sh`,
@@ -84,6 +93,8 @@ nearly went into a release report before anyone checked — see
   it when the change under test runs *before* the first request — a
   `bench-release.sh` result on such a change is a truthful, uninformative 0%,
   and is only half the report.
+- `docs/perf/release-bench.md` (from the repository root): `tools/release-bench.py`,
+  the check before a release tag. 20 cases on two hosts, one answer.
 - [`references/release-ab.md`](references/release-ab.md) — `tools/bench-release.sh`,
   the two-build release-cut variant: request-thread CPU straight from
   `/proc`, ABBA ordering, and the guard list with the failure each one caught.

@@ -11,15 +11,18 @@ How FreeUnit works, written against the source tree, and how this harness is run
 | [architecture.md](architecture.md) | processes, ports, shared memory, threads and event engines; where to put a change |
 | [http-flow.md](http-flow.md) | one request from accept to response, with the symbols to follow |
 | [php-lifecycle.md](php-lifecycle.md) | how an app worker runs your PHP: MINIT once, RINIT/RSHUTDOWN per request |
+| [shell.md](shell.md) | portable shell: POSIX sh only, portable sed, multishell testing, which harness scripts are still bash |
 | [glossary.md](glossary.md) | the vocabulary, including the words that mean something else elsewhere |
 | [release-version-sites.md](release-version-sites.md) | every file that carries the release version, how a bump updates it, what check-version.sh covers, and the version strings a bump must never touch |
 | [otel-retry-config-2026-10-07.md](otel-retry-config-2026-10-07.md) | OTLP export retries after PR 577: what controls them, and a non-blocking design |
+| [bug-statistics.md](bug-statistics.md) | counting bug fixes by month, class and component so that another person gets the same numbers: rules, classes, `tools/bug-stats.py`, `tools/bug-history.py`, the 1.37.4 data |
 | [reproducible-builds-plan-2026-10.md](reproducible-builds-plan-2026-10.md) | reproducible builds of FreeUnit: findings and plan. Plan, 2026-10-08. |
 
 ## CI
 
 | Document | What it covers |
 |---|---|
+| [ci.md](ci.md) | the CI of this harness repository: the five jobs, why it needs no secrets, the checks to require in branch protection |
 | [ci-rebalance-2026-10-08.md](ci-rebalance-2026-10-08.md) | current: CI cost by workflow, what runs on which event, the recommendations with their status |
 | [ci-matrix-audit-2026-10-07.md](ci-matrix-audit-2026-10-07.md) | the earlier audit of the CI matrix: toolchains, runner images, pins; recommendations with their status |
 
@@ -31,6 +34,7 @@ How FreeUnit works, written against the source tree, and how this harness is run
 | [task-ledger.md](task-ledger.md) | the task ledger: one file per task, `tools/task`, claims, leases, gates, briefs and the Claude Code hooks |
 | [agent-messages.md](agent-messages.md) | the line format of the agent message bus (`tools/inbox`) |
 | [relay.md](relay.md) | the cross-machine channel: one GitHub issue, `tools/relay`, claim lines and perf requests from machines with no lab |
+| [signals.md](signals.md) | fixed signals of pull requests and machines on that bus (`tools/signals`): rules, who answers, several machines |
 | [agent-coordination.md](agent-coordination.md) | how agents coordinate: bus decisions, authority, spending, the harness as shared memory, learning from sessions. Draft. |
 | [agent-tools.md](agent-tools.md) | agy, dsh and OpenCode next to Claude Code and Codex: install state, instruction and skill discovery, scripted use, models and cost, which tool for which job. Draft. |
 | [model-routing.md](model-routing.md) | which LLM gets which job; what may leave Claude (embargoed GHSA, client code). Draft. |
@@ -38,11 +42,32 @@ How FreeUnit works, written against the source tree, and how this harness is run
 | [context-priming.md](context-priming.md) | when to load router + libunit + port whole into one 1M subagent, which pack level for which task, how to brief it; built by `tools/build-pack.py` |
 | [public-harness-plan.md](public-harness-plan.md) | plan to publish this harness: scrub inventory, `check-public.sh` spec, agent survey, contribution recipes with token budgets, repository shape, phases. Plan, 2026-10-07. |
 
+## Behavioural model (`model/`)
+
+| Document | What it covers |
+|---|---|
+| [model/index.md](model/index.md) | the discrete-event model: Model A (simulation) and Model B (adversarial verification) |
+| [model/models/model-a-simulation.md](model/models/model-a-simulation.md) | Model A: event loop, router, workers, shared memory, schedules |
+| [model/models/model-b-verification.md](model/models/model-b-verification.md) | Model B: interleaver, fault injection, invariants |
+| [model/architecture/overview.md](model/architecture/overview.md) | modelled architecture and how it maps to FreeUnit |
+| [model/architecture/dual-channel-ipc.md](model/architecture/dual-channel-ipc.md) | dual-channel IPC (app queue and socket) and the ordering invariants |
+| [model/architecture/c-schema.md](model/architecture/c-schema.md) | ctypes mirrors of the C headers the model keeps in lockstep |
+| [model/verification/conformance.md](model/verification/conformance.md) | wire comparator and tandem runs against a live unitd |
+| [model/verification/replay.md](model/verification/replay.md) | telemetry replay and root-cause hints |
+| [model/verification/request-path-limits.md](model/verification/request-path-limits.md) | request-path limits modelled after https://github.com/freeunitorg/freeunit/issues/923 |
+| [model/benchmarks/optimizations.md](model/benchmarks/optimizations.md) | modelled doorbell counts for K1, and the K2 response-framing proposal |
+| [model/benchmarks/lockfree-shm.md](model/benchmarks/lockfree-shm.md) | modelled per-engine shared-memory slabs (a proposal, not in the server) |
+
+The Python package is [`tools/model`](../tools/model/). Run it with
+`python3 -m tools.model.cli` and `python3 -m pytest -q tools/model/tests`.
+
 ## Performance (`perf/`)
 
 | Document | What it covers |
 |---|---|
+| [../skills/freeunit-benchmark/references/guide.md](../skills/freeunit-benchmark/references/guide.md) | end-to-end guide to `freeunit-harness` and benchmarking: overview, cell architecture, `tools/doctor` and run commands, reading JSONL / `epx-fit.py` / `perf-compare.py` results, and references |
 | [perf/perf-lab.md](perf/perf-lab.md) | the perf lab: one command per job (`tools/perf-job.sh`), the box schedule, claim and idle gate, job and TSV format, the verdict from `tools/perf-compare.py`, measured noise floors |
+| [perf/scaling-kit.md](perf/scaling-kit.md) | the router-thread scaling kit (`tools/perf-lab/scaling/`): sweep over listen_threads, lock counts per request from shim snapshots, perf and c2c at one point; the method and its traps |
 | [perf/perf-plan-2026-10.md](perf/perf-plan-2026-10.md) | the performance plan for October 2026, from the research pages below |
 | [perf/freeunit-php-path-2026-10.md](perf/freeunit-php-path-2026-10.md) | the PHP request path: cost per request, and a worker mode |
 | [perf/php-worker-mode-api-survey-2026-10.md](perf/php-worker-mode-api-survey-2026-10.md) | worker-mode APIs of other PHP application servers |

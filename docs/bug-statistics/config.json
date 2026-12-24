@@ -1,0 +1,11 @@
+{
+  "repo": "freeunitorg/freeunit",
+  "branch": "master",
+  "since": "2026-12-01T00:00:00Z",
+  "release_branch": "1.37",
+  "release_pr": 1138,
+  "milestone": 14,
+  "commit_labels": "commit-labels.csv",
+  "pr_labels": "pr-labels.csv",
+  "history": "history.csv"
+}

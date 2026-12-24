@@ -56,10 +56,10 @@ class LabEnvTest(unittest.TestCase):
         return self.run_cmd("sh", "-c", f'LAB_HARNESS={self.tmp}; . "{ENV_SH}"; {script}', env=env)
 
     def hosts(self, *args, env=None):
-        return self.run_cmd("bash", HOSTS, *args, env=env)
+        return self.run_cmd("sh", HOSTS, *args, env=env)
 
     def unit_build(self, *args, env=None):
-        return self.run_cmd("bash", UNIT_BUILD, *args, env=env)
+        return self.run_cmd("sh", UNIT_BUILD, *args, env=env)
 
     def make_src(self, name="freeunit", configure=True):
         src = os.path.join(self.tmp, name)
@@ -74,15 +74,20 @@ class LabEnvTest(unittest.TestCase):
         shutil.copy(TEMPLATE, self.lab)
         self.assertTrue(JOBS)
         for job in JOBS:
-            r = self.run_cmd("bash", PERF_JOB, job, env={"PERF_JOB_CHECK": "1"})
+            r = self.run_cmd("sh", PERF_JOB, job, env={"PERF_JOB_CHECK": "1"})
             self.assertEqual(r.returncode, 0, f"{job}: {r.stderr}")
             self.assertTrue(r.stdout.startswith("CHECK "), r.stdout)
             self.assertNotIn("unknown key", r.stderr)
 
     def test_template_documents_every_loader_key(self):
+        # The old list equality failed in both directions too. One assertion per direction names the missing keys.
         r = self.loader('for k in $LAB_KEYS; do echo "$k"; done')
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(sorted(r.stdout.split()), sorted(lab_keys()))
+        loader, template = set(r.stdout.split()), set(lab_keys())
+        self.assertEqual(sorted(template - loader), [],
+                         "keys in lab.env.example that LAB_KEYS in tools/lib/env.sh lacks")
+        self.assertEqual(sorted(loader - template), [],
+                         "keys in LAB_KEYS in tools/lib/env.sh that lab.env.example does not document")
 
     # ---- parsing ----
 
@@ -110,7 +115,7 @@ class LabEnvTest(unittest.TestCase):
         r = self.loader("lab_env_load --export; printf '%s\\n' \"$LAB_IMAGE\"; lab_env_get BUILD_HOST")
         self.assertEqual(r.stdout, f"$(touch {marker})\n`touch {marker}`\n")
         self.assertEqual(self.hosts("ssh", "bot").stdout, f"$(touch {marker})\n")
-        r = self.run_cmd("bash", PERF_JOB, JOBS[0], env={"PERF_JOB_CHECK": "1"})
+        r = self.run_cmd("sh", PERF_JOB, JOBS[0], env={"PERF_JOB_CHECK": "1"})
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertFalse(os.path.exists(marker))
 
@@ -122,7 +127,7 @@ class LabEnvTest(unittest.TestCase):
         shutil.copy(TEMPLATE, self.lab)
         with open(self.lab, "a") as f:
             f.write("SERVR_CPUS=0\n")
-        r = self.run_cmd("bash", PERF_JOB, JOBS[0], env={"PERF_JOB_CHECK": "1"})
+        r = self.run_cmd("sh", PERF_JOB, JOBS[0], env={"PERF_JOB_CHECK": "1"})
         self.assertEqual(r.returncode, 2)
         self.assertIn("unknown key SERVR_CPUS", r.stderr)
 
@@ -154,7 +159,8 @@ class LabEnvTest(unittest.TestCase):
         r = self.unit_build("-t", "remote", "-H", "build", "config", env={"UNIT_SRC": src})
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(r.stdout.splitlines(), ["TARGET=remote", "HOST=build-a", f"SRC={src}", "NAME=freeunit",
-                                                 "REMOTE_ROOT=/srv/lab", "REMOTE_CACHE=/srv/lab/cache", "IMAGE=img:1"])
+                                                 "REMOTE_ROOT=/srv/lab", "REMOTE_CACHE=/srv/lab/cache", "IMAGE=img:1",
+                                                 "M32=0"])
 
     def test_unit_build_never_syncs_onto_the_remote_root(self):
         src = self.make_src()

@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/bin/sh
 # unit-build — build, test and debug FreeUnit locally or on a remote host.
 #
 # THE PROBLEM
@@ -45,7 +45,7 @@
 #
 # USAGE
 #   unit-build [-t local|remote|alpine] [-H host] [-s srcdir] [-j jobs]
-#              [--otel] [--debug] [--hardening[=LEVEL]] [--no-tests] VERB
+#              [--otel] [--debug] [--hardening[=LEVEL]] [--no-tests] [--m32] VERB
 #
 #   -s is the FreeUnit checkout. Without it: $UNIT_SRC, else the harness
 #   ./src (`make src` clones it). It must hold ./configure; a tree without
@@ -114,8 +114,14 @@
 #
 # PORTS
 #   8080 is taken on every host we use, including the remotes. The pytest verb
-#   shifts the suite to $UNIT_TEST_PORT (default 8099) in the *copy* it runs
-#   from, never in your worktree.
+#   moves the suite off it in the *copy* it runs from, never in your worktree.
+#
+#   A tree with test/unit/port.py (since 2149f582) gets --port: that map shifts
+#   every literal, including the bases test_port_map.py asserts on, so
+#   $UNIT_TEST_PORT must be on its grid, 8080 + k * 1000. The default is 9080,
+#   because 8080 itself is taken. An older tree has no map, and keeps the sed
+#   rewrite of 8080 to $UNIT_TEST_PORT (default 8099); that rewrite leaves
+#   every other base on the old grid, so the two cannot be mixed.
 #
 #   The shift covers every *.py under test/, not just test/unit/*.py and
 #   test/*.py -- measured 2026-09-12: the narrower glob missed
@@ -136,13 +142,37 @@
 #   and note there is no rg on the remote hosts, so piping to it fails in a way
 #   that looks like success.
 #
+# 32-BIT (--m32, opt-in)
+#   Off by default. --m32, or UNIT_BUILD_M32=1 in the environment or the lab
+#   env file, builds with --cc-opt='-m32 -D_FILE_OFFSET_BITS=64' --ld-opt=-m32
+#   and runs the same verbs (tests, pytest) against that build. It covers what
+#   freeunit CI only compiles (freeunit #632, freeunit PR #725): CI checks that
+#   a 32-bit build links; this runs the suites on one.
+#
+#   Prefer -t alpine. There the build runs in a 32-bit x86 Alpine edge
+#   container (--platform linux/386, image $ALPINE_M32_IMAGE, default
+#   i386/alpine:edge) with Alpine edge apk packages only, so OpenSSL and PCRE
+#   are real 32-bit libraries and nothing but unit is built. The image has a
+#   distinct name on purpose: pulling linux/386 under a shared tag such as
+#   alpine:edge would hand every later amd64 run a 386 image.
+#
+#   -t remote needs a multilib toolchain (gcc-multilib) on that host and
+#   has no 32-bit OpenSSL or PCRE, so there the build drops --openssl and
+#   adds --no-regex, like the CI job. The synced tree and tmux session get a
+#   -m32 suffix, so the 64-bit build/ of the same checkout is left alone.
+#   -t local is refused: it builds in place in your checkout. --otel is refused: the
+#   Rust crate is not cross-built for i686.
+#
 # CORES
 #   Remote hosts are shared. Default is 5 jobs, and on the alpine target all
 #   three of --cpus, CARGO_BUILD_JOBS and -j are set: --cpus alone still lets
 #   cargo fork one rustc per host CPU, and -j alone does not constrain cargo
 #   at all.
 
-set -euo pipefail
+set -eu
+# pipefail is not in every POSIX shell. The pipelines on this host only
+# format df for the screen; every pipeline that judges a build runs on the
+# remote side, inside the command strings below.
 
 HARNESS=$(cd "$(dirname "$0")/.." && pwd)
 TARGET=local
@@ -155,6 +185,7 @@ JOBS=5
 OTEL=
 DEBUG=
 HARDENING=
+M32=
 TESTS=--tests
 PORT=${UNIT_TEST_PORT:-8099}
 
@@ -162,6 +193,7 @@ die() { printf '%s: %s\n' "${0##*/}" "$*" >&2; exit 1; }
 
 # The lab env file is read by tools/lib/env.sh, one key at a time: nothing
 # from it is exported to the build. A value set in the environment wins.
+# shellcheck disable=SC2034  # read by tools/lib/env.sh
 LAB_HARNESS=$HARNESS
 # shellcheck source=lib/env.sh
 . "$HARNESS/tools/lib/env.sh"
@@ -176,12 +208,14 @@ IMAGE=$(lab_env_get ALPINE_BUILD_IMAGE)
 REMOTE_ROOT=$(lab_build_root)
 REMOTE_CACHE=$(lab_build_cache)
 
+# need2 COUNT OPTION: an option that takes a value must have one.
+need2() { [ "$1" -ge 2 ] || die "option $2 needs a value"; }
 while [ $# -gt 0 ]; do
     case $1 in
-        -t) TARGET=$2; shift 2 ;;
-        -H) HOST=$2; shift 2 ;;
-        -s) SRC=$2; shift 2 ;;
-        -j) JOBS=$2; shift 2 ;;
+        -t) need2 $# "$1"; TARGET=$2; shift 2 ;;
+        -H) need2 $# "$1"; HOST=$2; shift 2 ;;
+        -s) need2 $# "$1"; SRC=$2; shift 2 ;;
+        -j) need2 $# "$1"; JOBS=$2; shift 2 ;;
         --otel) OTEL=--otel; shift ;;
         --debug) DEBUG=--debug; shift ;;
         # A bare --hardening is an error to ./configure (auto/options matches
@@ -189,6 +223,7 @@ while [ $# -gt 0 ]; do
         --hardening) HARDENING=--hardening=strict; shift ;;
         --hardening=*) HARDENING=$1; shift ;;
         --no-tests) TESTS=; shift ;;
+        --m32) M32=1; shift ;;
         # Printing a literal line range went stale the first time the header
         # grew. Print from line 2 up to wherever the code actually starts.
         -h|--help) awk 'NR>1 && /^set -/{exit} NR>1' "$0"; exit 0 ;;
@@ -198,6 +233,15 @@ while [ $# -gt 0 ]; do
 done
 
 VERB=${VERB:-build}
+
+# 32-bit is opt-in: --m32, else UNIT_BUILD_M32 (environment, then lab env file).
+[ -n "$M32" ] || case $(lab_env_get UNIT_BUILD_M32) in 1|yes|true) M32=1 ;; esac
+if [ -n "$M32" ]; then
+    [ -z "$OTEL" ] || die "--m32 with --otel is not supported (no i686 Rust build)"
+    [ "$VERB" != debug ] || die "--m32 has no debug verb"
+    IMAGE=$(lab_env_get ALPINE_M32_IMAGE)
+    IMAGE=${IMAGE:-i386/alpine:edge}
+fi
 [ "$TARGET" = local ] || [ -n "$HOST" ] || die "target $TARGET needs -H host"
 [ "$TARGET" = local ] || [ -n "$REMOTE_ROOT" ] \
     || die "target $TARGET needs a remote root: set BUILD_ROOT in $LAB_ENV or UNIT_REMOTE_ROOT"
@@ -226,19 +270,63 @@ NAME=${SRC##*/}
 # same name on the host.
 [ -f "$SRC/configure" ] || die "$SRC has no configure: not a FreeUnit checkout (pass -s DIR, or run make src)"
 
+# The suite gained --port in 2149f582 (test/unit/port.py): it shifts every
+# literal through one map. The sed below rewrites only 8080, which turns
+# MIN_BASE into the new port while the bases test_port_map.py asserts on stay
+# on the old grid, so the run dies in pytest_sessionstart. Use --port when the
+# tree has the map, and keep the sed for an older tree.
+PORT_ARG=
+if [ -f "$SRC/test/unit/port.py" ]; then
+    # --port needs a base on the 8080 + k * 1000 grid. 8080 is taken on the
+    # boxes we use, so 9080 is the first free one.
+    [ -n "${UNIT_TEST_PORT:-}" ] || PORT=9080
+
+    if [ "$PORT" -lt 8080 ] || [ "$PORT" -gt 32080 ] \
+        || [ $(( (PORT - 8080) % 1000 )) -ne 0 ]
+    then
+        die "--port needs 8080, 9080, ... 32080 on a tree with test/unit/port.py, got $PORT"
+    fi
+
+    PORT_ARG="--port $PORT"
+    PYTEST_SHIFT=
+else
+    PYTEST_SHIFT="find test -name '*.py' -exec sed -i -e s/8080-8090/$PORT-$((PORT+10))/g -e s/8080/$PORT/g {} + && "
+fi
+
 # config: print what this run would use, and stop. Touches no host.
 if [ "$VERB" = config ]; then
-    printf 'TARGET=%s\nHOST=%s\nSRC=%s\nNAME=%s\nREMOTE_ROOT=%s\nREMOTE_CACHE=%s\nIMAGE=%s\n' \
-        "$TARGET" "$HOST" "$SRC" "$NAME" "$REMOTE_ROOT" "$REMOTE_CACHE" "$IMAGE"
+    printf 'TARGET=%s\nHOST=%s\nSRC=%s\nNAME=%s\nREMOTE_ROOT=%s\nREMOTE_CACHE=%s\nIMAGE=%s\nM32=%s\n' \
+        "$TARGET" "$HOST" "$SRC" "$NAME" "$REMOTE_ROOT" "$REMOTE_CACHE" "$IMAGE" "${M32:-0}"
     exit 0
 fi
 
 # tmux turns "." and ":" in a session name into "_", and `-t` without a
 # leading "=" matches by prefix: `has-session -t unitbuild` succeeds while
 # only unitbuild-foo exists. Sanitize here, and always look it up as =NAME.
-SESSION=unitbuild-${NAME//[.:]/_}
+SESSION=unitbuild-$(printf '%s' "$NAME" | tr '.:' '__')
 
 CONF="--openssl $OTEL $DEBUG $HARDENING $TESTS"
+PLATFORM=linux/amd64
+if [ -n "$M32" ]; then
+    # configure keeps only the last --cc-opt, so both flags share one word.
+    # The space is escaped, not quoted: quotes would break the alpine
+    # target's sh -c '...', and the backslash survives every hop to the
+    # shell that finally runs configure. -t local splits $CONF itself, where
+    # the escape means nothing, hence the refusal below.
+    # shellcheck disable=SC2089  # the backslash is for the remote shell, see above
+    M32_OPT="--cc-opt=-m32\\ -D_FILE_OFFSET_BITS=64 --ld-opt=-m32"
+    [ "$TARGET" != local ] || die "--m32 needs -t alpine (preferred) or -t remote"
+    if [ "$TARGET" = alpine ]; then
+        CONF="--openssl $DEBUG $HARDENING $TESTS $M32_OPT"
+        PLATFORM=linux/386
+    else
+        CONF="--no-regex $DEBUG $HARDENING $TESTS $M32_OPT"
+    fi
+    # Separate tmux session and synced tree name: a 32-bit build must not
+    # reuse, or clobber, the 64-bit build/ of the same checkout.
+    NAME=$NAME-m32
+    SESSION=$SESSION-m32
+fi
 
 # The tests verb, one string for all three targets. See TESTS above.
 #
@@ -264,6 +352,7 @@ run_local() {
 
     cd "$SRC"
     echo "disk before:"; df -h / "$TMPDIR" 2>/dev/null | sed 's/^/  /'
+    # shellcheck disable=SC2086,SC2090  # CONF is a word list; it has no backslash here (no --m32)
     [ -f build/Makefile ] || ./configure $CONF
     nice -n 10 make -j"$JOBS"
     echo "disk after:";  df -h / "$TMPDIR" 2>/dev/null | sed 's/^/  /'
@@ -296,14 +385,14 @@ sync_to() {
     # -- but --info=progress2 to a pipe emits a line per file, and the first
     # run of this flooded 118 KB into a captured log. Interactive gets the
     # meter; non-interactive gets one summary line.
-    local prog=--info=stats1
-    [ -t 1 ] && prog=--info=progress2
+    st_prog=--info=stats1
+    [ -t 1 ] && st_prog=--info=progress2
 
     ssh "$1" "mkdir -p $REMOTE_ROOT/$2"
     # Explicit, not left to set -e: a partial sync followed by a build is a
     # build of a tree nobody wrote, and set -e is off in any caller that
     # tests this function's status.
-    rsync -a --delete "$prog" \
+    rsync -a --delete "$st_prog" \
         --exclude '/build' --exclude '/src/otel/target' --exclude '/.git' \
         --exclude '__pycache__' \
         "$SRC"/ "$1:$REMOTE_ROOT/$2/" \
@@ -345,11 +434,11 @@ df_remote() {
 # to the crate, so redirecting the target dir does not move libotel.a.
 
 verify_otel() {
-    local d=$REMOTE_ROOT/$2
-    ssh "$1" "test -f $d/build/lib/libotel.a && \
+    vo_d=$REMOTE_ROOT/$2
+    ssh "$1" "test -f $vo_d/build/lib/libotel.a && \
         printf 'libotel.a %s bytes, %s nxt_otel_rs symbols in unitd\n' \
-            \"\$(stat -c%s $d/build/lib/libotel.a)\" \
-            \"\$(nm -D $d/build/sbin/unitd 2>/dev/null | grep -c nxt_otel_rs)\" \
+            \"\$(stat -c%s $vo_d/build/lib/libotel.a)\" \
+            \"\$(nm -D $vo_d/build/sbin/unitd 2>/dev/null | grep -c nxt_otel_rs)\" \
         || echo 'NO libotel.a -- otel did NOT get through'"
 }
 
@@ -362,12 +451,12 @@ verify_otel() {
 # exit code now is a fact about the binary on disk, which is what is judged.
 
 verify_run() {
-    local d=$REMOTE_ROOT/$2 logs=$REMOTE_CACHE/logs
+    vr_d=$REMOTE_ROOT/$2 vr_logs=$REMOTE_CACHE/logs
     if ssh "$1" "tmux has-session -t =$SESSION 2>/dev/null"; then
         die "$SESSION is still running on $1; verify reads the finished" \
             "artifacts, so wait until it ends"
     fi
-    ssh "$1" sh -s -- "$d" "$logs/$SESSION.log" "$logs/$SESSION.start" \
+    ssh "$1" sh -s -- "$vr_d" "$vr_logs/$SESSION.log" "$vr_logs/$SESSION.start" \
         "$GATE" <<'EOF'
 cd "$1" || exit 1
 if [ ! -f build/tests ]; then
@@ -375,32 +464,35 @@ if [ ! -f build/tests ]; then
 else
     stale=
     [ build/tests -nt "$3" ] || stale="   <- STALE: older than the run start"
-    echo "$(ls -la --time-style=+%F_%T build/tests)$stale"
+    # busybox ls (Alpine build boxes) has no --time-style; it has --full-time.
+    lsl=$(ls -la --time-style=+%F_%T build/tests 2>/dev/null) \
+        || lsl=$(ls -la --full-time build/tests)
+    printf '%s\n' "$lsl$stale"
     ./build/tests >/dev/null 2>&1
     echo "./build/tests exit: $?"
     if [ -f "$4" ]; then
         out=$(sh "$4" 2>&1)
-        echo "hook gate exit $?: $(printf '%s\n' "$out" | tail -n 1)"
+        printf '%s\n' "hook gate exit $?: $(printf '%s\n' "$out" | tail -n 1)"
     else
         echo "hook gate: none in this tree"
     fi
 fi
-echo "warning: lines in $2: $(grep -c warning: "$2")"
+printf '%s\n' "warning: lines in $2: $(grep -c warning: "$2")"
 grep 'unit-build: .* \(PASSED\|FAILED\)$' "$2" | tail -n 1
 EOF
 }
 
 run_remote() {
-    local name=$NAME
-    local log=$REMOTE_CACHE/logs/$SESSION.log
+    rr_name=$NAME
+    rr_log=$REMOTE_CACHE/logs/$SESSION.log
 
     claim_session "$HOST"
-    echo "disk on $HOST before:"; df_remote "$HOST"
+    printf '%s\n' "disk on $HOST before:"; df_remote "$HOST"
 
     # The rsync runs HERE, before tmux, in this shell. A failed sync must stop
     # the run before anything builds, and only a sync outside the session can
     # do that; a dropped link means running the tool again, nothing worse.
-    sync_to "$HOST" "$name"
+    sync_to "$HOST" "$rr_name"
 
     # Take the cache locations from the host environment when it sets them
     # (the build host's ~/.bashrc does), and fall back to $REMOTE_CACHE otherwise.
@@ -412,32 +504,31 @@ run_remote() {
     # The mkdir names the default literally rather than $TMPDIR for that same
     # reason: $TMPDIR would be expanded one hop too early, by a shell that has
     # not run the export yet, and silently become the empty string.
-    local rtmp=$REMOTE_CACHE/tmp
-    local env="export CARGO_HOME=\${CARGO_HOME:-$REMOTE_CACHE/cargo} \
+    rr_rtmp=$REMOTE_CACHE/tmp
+    rr_env="export CARGO_HOME=\${CARGO_HOME:-$REMOTE_CACHE/cargo} \
         RUSTUP_HOME=\${RUSTUP_HOME:-$REMOTE_CACHE/rustup} \
         CARGO_TARGET_DIR=\${CARGO_TARGET_DIR:-$REMOTE_CACHE/cargo-target} \
-        TMPDIR=\${TMPDIR:-$rtmp}; \
-        mkdir -p $rtmp $REMOTE_CACHE/logs"
+        TMPDIR=\${TMPDIR:-$rr_rtmp}; \
+        mkdir -p $rr_rtmp $REMOTE_CACHE/logs"
 
-    local cmd="cd $REMOTE_ROOT/$name || exit 1; \
-        . \$HOME/.cargo/env 2>/dev/null; $env; \
+    rr_cmd="cd $REMOTE_ROOT/$rr_name || exit 1; \
+        . \$HOME/.cargo/env 2>/dev/null; $rr_env; \
         ./configure $CONF 2>&1 && make -j$JOBS"
 
     case $VERB in
-        tests)  cmd="$cmd && $TESTS_CMD" ;;
-        pytest) cmd="$cmd && find test -name '*.py' -exec sed -i -e s/8080-8090/$PORT-$((PORT+10))/g -e s/8080/$PORT/g {} + && \
-                     ~/venv-unit/bin/pytest test/ -x -q" ;;
-        shell)  exec ssh -t "$HOST" "cd $REMOTE_ROOT/$name && exec \$SHELL" ;;
+        tests)  rr_cmd="$rr_cmd && $TESTS_CMD" ;;
+        pytest) rr_cmd="$rr_cmd && ${PYTEST_SHIFT}~/venv-unit/bin/pytest test/ -x -q $PORT_ARG" ;;
+        shell)  exec ssh -t "$HOST" "cd $REMOTE_ROOT/$rr_name && exec \$SHELL" ;;
     esac
 
     # The verdict goes into the log as a line of its own. The trailing df
     # always succeeds, so the session's exit status says nothing.
-    cmd="{ $cmd; } && echo 'unit-build: $VERB PASSED' \
+    rr_cmd="{ $rr_cmd; } && echo 'unit-build: $VERB PASSED' \
         || echo 'unit-build: $VERB FAILED'"
 
     # The closing df is part of the tmux command, not run here: the build is
     # detached, so "after" has to be recorded by the thing that finishes.
-    cmd="$cmd; echo; echo 'disk after:'; df -h / $REMOTE_ROOT | sed 's/^/  /'"
+    rr_cmd="$rr_cmd; echo; echo 'disk after:'; df -h / $REMOTE_ROOT | sed 's/^/  /'"
 
     # The subshell is load-bearing. `a; b | tee log` pipes only b, so without
     # it the tee captured just the trailing df and threw the entire build away
@@ -447,13 +538,13 @@ run_remote() {
     # older than it was not built by this run.
     ssh "$HOST" "mkdir -p $REMOTE_CACHE/logs && \
         touch $REMOTE_CACHE/logs/$SESSION.start && \
-        tmux new-session -d -s $SESSION \"( $cmd ) 2>&1 | tee $log\"" \
+        tmux new-session -d -s $SESSION \"( $rr_cmd ) 2>&1 | tee $rr_log\"" \
         || die "could not start tmux session $SESSION on $HOST"
-    echo "started tmux session $SESSION on $HOST; poll with:"
-    echo "  ssh $HOST 'tmux has-session -t =$SESSION 2>/dev/null" \
-         "&& echo running || echo done'"
-    echo "  ssh $HOST 'tail -40 $log'"
-    echo "verify when done:  $0 -t remote -H $HOST -s $SRC $OTEL verify"
+    printf '%s\n' "started tmux session $SESSION on $HOST; poll with:"
+    printf '%s\n' "  ssh $HOST 'tmux has-session -t =$SESSION 2>/dev/null \
+&& echo running || echo done'"
+    printf '%s\n' "  ssh $HOST 'tail -40 $rr_log'"
+    printf '%s\n' "verify when done:  $0 -t remote -H $HOST -s $SRC $OTEL verify"
 }
 
 # --------------------------------------------------------------- alpine ----
@@ -485,29 +576,29 @@ APK_DEPS="build-base linux-headers openssl-dev pcre2-dev pkgconf rust cargo \
 gdb python3 py3-pytest py3-openssl procps-ng"
 
 run_alpine() {
-    local name=$NAME c=$SESSION-$$
-    local log=$REMOTE_CACHE/logs/$c.log
+    ra_name=$NAME ra_c=$SESSION-$$
+    ra_log=$REMOTE_CACHE/logs/$ra_c.log
 
     claim_session "$HOST"
-    echo "disk on $HOST before:"; df_remote "$HOST"
-    sync_to "$HOST" "$name"
+    printf '%s\n' "disk on $HOST before:"; df_remote "$HOST"
+    sync_to "$HOST" "$ra_name"
 
-    local caps=
-    [ "$VERB" = debug ] && caps="--cap-add=SYS_PTRACE --security-opt seccomp=unconfined"
+    ra_caps=
+    [ "$VERB" = debug ] && ra_caps="--cap-add=SYS_PTRACE --security-opt seccomp=unconfined"
 
     # These three mounts used to point into $HOME, i.e. the 40 G root
     # filesystem; a musl registry and a 420 MB apk cache do not belong there.
     ssh "$HOST" "mkdir -p $REMOTE_CACHE/cargo-musl $REMOTE_CACHE/apk $REMOTE_CACHE/logs"
-    ssh "$HOST" "docker run -d --name $c --platform linux/amd64 --cpus=$JOBS $caps \
+    ssh "$HOST" "docker run -d --name $ra_c --platform $PLATFORM --cpus=$JOBS $ra_caps \
         -e CARGO_HOME=/cargo -e CARGO_BUILD_JOBS=$JOBS \
         -v $REMOTE_CACHE/cargo-musl:/cargo -v $REMOTE_CACHE/apk:/var/cache/apk \
-        -v $REMOTE_ROOT/$name:/mnt --user root -w /mnt $IMAGE sleep infinity" >/dev/null
+        -v $REMOTE_ROOT/$ra_name:/mnt --user root -w /mnt $IMAGE sleep infinity" >/dev/null
 
-    ssh "$HOST" "docker exec $c apk add --no-progress $APK_DEPS >/dev/null"
+    ssh "$HOST" "docker exec $ra_c apk add --no-progress $APK_DEPS >/dev/null"
 
-    local cmd="./configure $CONF && make -j$JOBS"
+    ra_cmd="./configure $CONF && make -j$JOBS"
     case $VERB in
-        tests)  cmd="$cmd && $TESTS_CMD" ;;
+        tests)  ra_cmd="$ra_cmd && $TESTS_CMD" ;;
         # fake_otlp or 24 of 36 otel cases skip and the run still looks green.
         #
         # The in-tree target/ path is correct HERE and only here. A plain
@@ -523,29 +614,28 @@ run_alpine() {
         # $REMOTE_CACHE/cargo-target/... -- a path that does not exist
         # inside it. The cp then fails and two thirds of the otel suite skips,
         # which is exactly the green-but-empty run this verb exists to prevent.
-        pytest) cmd="$cmd && cargo build --release --manifest-path test/fake_otlp/Cargo.toml \
+        pytest) ra_cmd="$ra_cmd && cargo build --release --manifest-path test/fake_otlp/Cargo.toml \
                      && cp test/fake_otlp/target/release/fake_otlp /usr/local/bin/ \
-                     && find test -name '*.py' -exec sed -i -e s/8080-8090/$PORT-$((PORT+10))/g -e s/8080/$PORT/g {} + \
-                     && pytest test/ -x -q" ;;
-        debug)  cmd="$cmd && gdb build/sbin/unitd" ;;
-        shell)  ssh -t "$HOST" "docker exec -it $c sh"; return ;;
+                     && ${PYTEST_SHIFT}pytest test/ -x -q $PORT_ARG" ;;
+        debug)  ra_cmd="$ra_cmd && gdb build/sbin/unitd" ;;
+        shell)  ssh -t "$HOST" "docker exec -it $ra_c sh"; return ;;
     esac
 
     ssh "$HOST" "tmux new-session -d -s $SESSION \
-        \"docker exec $c sh -c '$cmd' 2>&1 | tee $log\"" \
+        \"docker exec $ra_c sh -c '$ra_cmd' 2>&1 | tee $ra_log\"" \
         || die "could not start tmux session $SESSION on $HOST"
-    echo "container $c started in tmux session $SESSION on $HOST"
+    printf '%s\n' "container $ra_c started in tmux session $SESSION on $HOST"
     if [ "$VERB" = debug ]; then
         # gdb is sitting in that session waiting for input. Tailing the log
         # tells you nothing; you have to attach to interact with it.
-        echo "  ssh -t $HOST 'tmux attach -t =$SESSION'    # <- gdb is here"
+        printf '%s\n' "  ssh -t $HOST 'tmux attach -t =$SESSION'    # <- gdb is here"
         echo "  (C code has full debug info; the Rust crate is built release"
         echo "   even under --debug, so nxt_otel_rs_* are address-only symbols)"
     else
-        echo "  ssh $HOST 'tail -40 $log'"
+        printf '%s\n' "  ssh $HOST 'tail -40 $ra_log'"
     fi
-    echo "  ssh $HOST 'docker rm -f $c'   # when finished"
-    echo "disk on $HOST after container start:"; df_remote "$HOST"
+    printf '%s\n' "  ssh $HOST 'docker rm -f $ra_c'   # when finished"
+    printf '%s\n' "disk on $HOST after container start:"; df_remote "$HOST"
 }
 
 if [ "$VERB" = verify ]; then

@@ -9,6 +9,16 @@ description: >-
 **Trigger:** you are about to open a pull request, or you are reviewing someone
 else's.
 
+**Trailers:** `Co-Authored-By` for the model that wrote the code; `Reviewed-by`
+only for a model whose finding changed the commit. Canonical spellings live in
+`tools/reviewers.txt`; run `tools/check-trailers.py <commit>` before you push and
+`tools/check-trailers.py -c comment.md` before you post a review. In a comment
+no model line takes an address, and the trailers go last. The harness in
+parentheses after the model is free text; only the model is checked. In a
+comment the harness may hold an `@handle`, but `<...>` and an email-shaped
+string still fail, and a Claude co-author in a commit still needs
+`<noreply@anthropic.com>` or a `(claude X.Y.Z)` suffix.
+
 ```bash
 make lint          # whitespace + convention gates
 make ctest         # C unit tests
@@ -51,6 +61,15 @@ it will read as a race for days.
 **Does the new test fail on the unpatched code?** Prove it in a worktree at the
 base commit ([test skill](../freeunit-test/SKILL.md)).
 
+**Does the PR touch a shell script?** `tools/check-style` runs the server gate
+(`sh .github/scripts/lint-shell.sh`: `dash -n` or `bash -n`, then shellcheck
+at the version the server pins) and the test scripts of `Lint (shell)`. A
+clean lint pass does not show that an option string is split and
+a URL is quoted. A script that builds a command line needs a stub argv test for
+each transport, as in [freeunit PR 763](https://github.com/freeunitorg/freeunit/pull/763).
+The pipeline, globbing, `echo` and `EXIT` trap cases are in `docs/shell.md`,
+section "What the lint cannot see".
+
 **If it touches process lifecycle, what happens when the runner is killed?**
 Anything that spawns must be reapable by process group, not by a single pid.
 
@@ -68,6 +87,28 @@ before it goes into a PR body or an issue comment
 `git status` before committing — `git add -A` sweeps up local agent state you
 judged harmless under some earlier operation
 ([`references/bots-and-gh.md`](references/bots-and-gh.md#commands)).
+
+## The layout and protocol surface
+
+Four things are shared with a process or a module this tree did not build. When
+a patch touches one of them, the check in the right column has to see it, and
+`tools/perf/layout-structs.txt` is the manifest that turns a forgotten entry
+into a failure instead of a warning.
+
+| the change touches | what catches it |
+|---|---|
+| a struct or an enumerator in a header `make install` copies (the rule is in `auto/make`) | `Layout check (pahole)`; `tools/perf/layout-coverage.py` needs an entry for each |
+| a struct in shared memory: `nxt_port*.h`, `nxt_app_queue.h`, `nxt_app_nncq.h`, `nxt_nncq.h` | the same job, as a `shm` entry: a layout change fails |
+| a handler slot in `nxt_port_handlers_t`, or any `_NXT_PORT_MSG_*` value | the same job, as an `enum` entry: a number is the offset of a slot, so inserting or reordering renumbers the wire protocol, and appending is the only safe edit |
+| `PORT_MMAP_*`, or a message payload both sides decode | the same job, as a `const` or `shm` entry |
+
+The header comment of the list is the long form: what each kind means, why a
+`local` entry is a warning rather than a failure, and the map from a file to
+the entries it needs. Two review habits follow. A diff that inserts a slot in
+the middle of `nxt_port_handlers_t` renumbers the protocol and is a protocol
+change even when it looks like a local edit. A diff that changes a struct a
+module lays out itself needs its list entry in the same commit, and CI will say
+so if it is missing.
 
 ## Rebases and stacked branches
 
@@ -112,6 +153,11 @@ successive fixes are how a converging review round reopens.
 - [`references/bots-and-gh.md`](references/bots-and-gh.md) — verifying bot
   findings, what an automated reviewer actually diffed, re-triggering, and the
   `gh` commands that fail.
+- [`references/deepseek-review-prompt.md`](references/deepseek-review-prompt.md) —
+  the system prompt for the DeepSeek reviewer (`dsh`). Pass it verbatim.
+- [`references/freeunit-review-primer.md`](references/freeunit-review-primer.md) —
+  context primer: layout, C style, project rules, review history, output
+  format. Inject it before every review, after the prompt above.
 
 ### API width audits: read the emitter, not the struct
 

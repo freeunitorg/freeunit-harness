@@ -23,26 +23,30 @@ cut (`542f28bd`..`dddafac4`), and the `1.34` LTS branch's 1.34.2 cut
    landing directly on `master`, so the release content can be reviewed as a
    set. Dependency bumps target that branch too.
 2. **Version.** Bumped in the source (`version`, `CHANGES`,
-   `docs/changes.xml`, `docs/unit-openapi.yaml` — see point 4 for where the
+   `docs/changes.xml`, `docs/unit-openapi.yaml` — see point 5 for where the
    tag actually lands).
 3. **Changelog.** `CHANGES` gets an entry per user-visible change, categorized
    (security / feature / bugfix / change), generated from `docs/changes.xml`.
    `xsltproc` may not be on your box — `tools/changes-gen.py` is a validated
    fallback; **run its `verify` mode before `write`**, see
    [`references/cut-recipe.md`](references/cut-recipe.md#python-fallback-generator).
-4. **Merge and tag.** The integration branch merges to `master`. **The tag
+4. **Speed check.** `tools/release-bench.py <candidate>` compares the candidate
+   with the last release and answers YES, NO or UNKNOWN. Right before the tag,
+   `tools/release-bench.py --check <commit to tag>` must exit 0. See
+   `docs/perf/release-bench.md` (from the repository root).
+5. **Merge and tag.** The integration branch merges to `master`. **The tag
    does not always point at that merge commit** — 1.36.0's tag landed one PR
    later, on a one-line contrib-checksum fix found while packaging. Check what
    the tag actually points at; see
    [`references/cut-recipe.md`](references/cut-recipe.md#the-tag-is-not-always-the-merge-commit).
-5. **Advisories, atomically.** Any GitHub Security Advisory drafted privately
+6. **Advisories, atomically.** Any GitHub Security Advisory drafted privately
    during the cycle is published **at the tag**, so a fixed version exists the
    moment the issue becomes public. CVE requests follow. Lower-impact items ship
    as quiet hardening with no advisory, and security fixes generally land as
    focused single-purpose commits without "CVE"/"audit" wording in the title.
-6. **Backports.** Fixes that apply to the maintained LTS line are backported to
+7. **Backports.** Fixes that apply to the maintained LTS line are backported to
    its branch and released separately.
-7. **Artifacts.** Docker images and packages are built from the tag. Distro
+8. **Artifacts.** Docker images and packages are built from the tag. Distro
    packaging carries its own dependency traps (a toolchain-version-gated
    `--otel` build, runtime `.so` deps that differ per distro, no TLS on the
    telemetry exporter) — see

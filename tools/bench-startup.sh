@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # bench-startup.sh -- startup/lifecycle latency for one unitd build, measured
 # as wall-clock time across the four phases a change to the startup path can
 # actually move.
@@ -144,6 +144,11 @@
 #   root-owned and sudo prompts, so an agent cannot set it -- either the user
 #   runs `sudo cpupower frequency-set -g performance` first, or the run
 #   carries ALLOW_POWERSAVE=1 and the report says so out loud.
+# This script needs bash on purpose, not POSIX sh (docs/shell.md). Its clock
+# is EPOCHREALTIME and its poll loops use /dev/tcp, exec {fd}, read -t and
+# mapfile, so no fork lands inside a measured interval. POSIX sh has no clock
+# and no socket without a fork (date, curl), and a fork costs about 5 ms, more
+# than the resolution this script reports. See "RESOLUTION, AND WHAT IT IS NOT" above.
 set -u
 export LC_ALL=C
 
@@ -370,7 +375,7 @@ http_get() {   # $1 = port, $2 = path
     # first body line is then the chunk LENGTH ("3"), not the payload. That
     # reads as "the app is up but returning the wrong thing" and the poll
     # below never terminates. HTTP/1.0 gets the body delimited by close.
-    printf 'GET %s HTTP/1.0\r\nHost: b\r\n\r\n' "$2" >&"$fd" 2>/dev/null || {
+    printf 'GET %s HTTP/1.0\r\nHost: b\r\n\r\n' "$2" 1>&"$fd" 2>/dev/null || {
         exec {fd}>&-; return 1; }
     IFS= read -r -t 5 -u "$fd" line || { exec {fd}>&-; return 1; }
     status=${line#* }; status=${status%% *}
@@ -414,7 +419,7 @@ ctrl_put() {   # $1 = path, $2 = body
     CTRL_REPLY=""
     exec {fd}<>"/dev/tcp/127.0.0.1/$CTRL_PORT" 2>/dev/null || return 1
     printf 'PUT %s HTTP/1.1\r\nHost: b\r\nContent-Length: %s\r\nConnection: close\r\n\r\n%s' \
-        "$1" "${#2}" "$2" >&"$fd" 2>/dev/null || { exec {fd}>&-; return 1; }
+        "$1" "${#2}" "$2" 1>&"$fd" 2>/dev/null || { exec {fd}>&-; return 1; }
     while IFS= read -r -t 10 -u "$fd" line; do
         CTRL_REPLY="$CTRL_REPLY$line"
     done
