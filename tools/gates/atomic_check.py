@@ -165,6 +165,9 @@ def main():
     keep = "--keep" in args
     cc = "clang"
     repo = None
+    if args in (["-h"], ["--help"]):
+        print(__doc__.strip())
+        return
     while args:
         a = args.pop(0)
         if a == "--update":

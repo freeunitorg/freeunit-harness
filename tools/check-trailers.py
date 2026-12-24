@@ -150,6 +150,9 @@ def check(text, canon, alias, comment=False):
 
 
 def main(argv):
+    if argv[1:] in (["-h"], ["--help"]):
+        print(__doc__.strip())
+        return 0
     if len(argv) == 3 and argv[1] in ("-f", "-c"):
         src = argv[2]
     elif len(argv) == 2 and argv[1] not in ("-f", "-c"):

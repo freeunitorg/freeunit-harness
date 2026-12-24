@@ -26,9 +26,13 @@
 # Usage: check-style [base-ref]     default base: origin/master
 
 set -u
+case ${1:-} in
+    -h|--help) sed -n '2,/^set -u$/p' "$0" | sed 's/^# \{0,1\}//; $d'; exit 0 ;;
+esac
 
 UNIT_SRC="${UNIT_SRC:-$(cd "$(dirname "$0")/.." && pwd)/src}"
 BASE="${1:-origin/master}"
+case $BASE in -*) printf '%s\n' "check-style: unknown option: $BASE (see --help)" >&2; exit 2 ;; esac
 status=0
 
 cd "$UNIT_SRC" 2>/dev/null || { printf '%s\n' "no source tree at $UNIT_SRC; run 'make src'" >&2; exit 1; }
