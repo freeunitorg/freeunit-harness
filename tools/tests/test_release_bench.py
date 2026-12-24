@@ -140,5 +140,18 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(self.check(self.benched).returncode, 1)
 
 
+class SettingsTest(unittest.TestCase):
+    def test_the_shared_reader_accepts_every_role_key_strictly(self):
+        with tempfile.NamedTemporaryFile("w", suffix=".env") as f:
+            for name in ("DIR", "IMAGE", "OHA", "PHP"):
+                f.write("ARM_BENCH_%s=x-%s\n" % (name, name))
+            f.write("RELEASE_BENCH_ROLES='arm lab'\n")
+            f.flush()
+            script = '. "$1/lib/env.sh"; lab_env_load --strict && echo "$ARM_BENCH_OHA"'
+            r = subprocess.run(["sh", "-c", script, "sh", TOOLS], text=True, capture_output=True,
+                               env={**os.environ, "LAB_ENV": f.name, "LAB_HARNESS": "/none"})
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "x-OHA\n", ""))
+
+
 if __name__ == "__main__":
     unittest.main()

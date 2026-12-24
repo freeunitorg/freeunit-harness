@@ -16,8 +16,8 @@
 # keeps its value. The file never overrides it.
 #
 # Keys: the names in LAB_KEYS, plus any ROLE_HOST name (an extra host role
-# for tools/hosts) and ROLE_BENCH_DIR, ROLE_BENCH_IMAGE, ROLE_BENCH_PHP
-# (tools/release-bench.py). Any other key is a warning on stderr and is ignored.
+# for tools/hosts) and ROLE_BENCH_DIR, ROLE_BENCH_IMAGE, ROLE_BENCH_OHA,
+# ROLE_BENCH_PHP (tools/release-bench.py). Any other key is a warning on stderr and is ignored.
 # With --strict it is an error instead (exit status 2 from lab_env_load).
 #
 # Functions:
@@ -48,7 +48,9 @@ LAB_ENV=${LAB_ENV:-$LAB_HARNESS/run/lab.env}
 _lab_known() {
     case " $LAB_KEYS " in *[[:space:]]"$1"[[:space:]]*) return 0 ;; esac
     case $1 in [A-Z]*_HOST) return 0 ;; esac
-    case $1 in [A-Z]*_BENCH_DIR|[A-Z]*_BENCH_IMAGE|[A-Z]*_BENCH_PHP) return 0 ;; esac
+    case $1 in
+        [A-Z]*_BENCH_DIR|[A-Z]*_BENCH_IMAGE|[A-Z]*_BENCH_OHA|[A-Z]*_BENCH_PHP) return 0 ;;
+    esac
     return 1
 }
 
