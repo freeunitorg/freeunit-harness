@@ -83,6 +83,11 @@ class BenchSlot(unittest.TestCase):
         job = os.listdir(self.root + "/jobs")[0]
         self.assertEqual(sorted(os.listdir(f"{self.root}/jobs/{job}/out")), ["job.json", "r"])
 
+    def test_mode_of_the_root_stays(self):
+        os.chmod(self.root, 0o755)  # an application under nobody must reach its tree
+        self.assertEqual(self.run_job("true").returncode, 0)
+        self.assertEqual(os.stat(self.root).st_mode & 0o777, 0o755)
+
     def test_daemon_is_stopped(self):
         self.run_job(f"setsid sh -c 'echo $$ >{self.tmp}/pid; trap \"\" TERM; "
                      f"while :; do sleep 1; done' & while ! [ -s {self.tmp}/pid ]; do :; done")

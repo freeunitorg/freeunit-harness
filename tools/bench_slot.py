@@ -383,7 +383,8 @@ class Root:
     def empty_trash(self):
         def writable(function, path, _):  # Go makes its module cache read-only
             with contextlib.suppress(OSError):
-                os.chmod(os.path.dirname(path), 0o700)
+                if path != self.dir + "/.trash":  # its parent is the root: not ours to change
+                    os.chmod(os.path.dirname(path), 0o700)
                 os.chmod(path, 0o700)
                 function(path)
         for _ in range(2):
