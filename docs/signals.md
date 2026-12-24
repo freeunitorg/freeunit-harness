@@ -58,7 +58,7 @@ in another.
 
 | Line | Who takes it | Answer |
 |---|---|---|
-| `review-new` | any model that can read a comment | `tools/signals read <id> clean` or `blocker`; the next round goes on with that verdict |
+| `review-new` | any model that can read a comment | `tools/signals read <id> clean` or `blocker`; the next round goes on with that verdict. An ack does not count here |
 | `review-wanted` | the reviewer in `x-fu-by` (`--by`) | the review as a comment with the head and `Blockers: N`; the next round sees it. When it cannot: leave the claim to run out |
 | `ci-red`, `ci-stuck`, `conflict`, `review-blocker` | a coding agent | a new commit or a new run changes the state; if neither is needed, `tools/inbox ack <id> "why"` |
 | `job-done`, `job-failed` | an agent on that machine | `tools/inbox ack <id> "result"` |

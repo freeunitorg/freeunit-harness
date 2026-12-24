@@ -88,7 +88,7 @@ def compose(kind, text, tail=None, ts=None):                       # validate on
     if "\n" in text or len(text) > 500: sys.exit("one line, at most 500 characters; put more in a file and send its path")
     if not (text + (tail or "")).isprintable(): sys.exit("printable characters only: no tab, carriage return or other control character")
     ts = ts or datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"); who = sender()
-    mid = hashlib.sha256(f"{ts} {who} {text}{os.getpid()}".encode()).hexdigest()[:6]
+    mid = hashlib.sha256(f"{ts} {who} {kind} {text}{tail}{os.getpid()}".encode()).hexdigest()[:6]
     return mid, sign(f"{ts} {who} {kind} {mid} {text}" + (f" {tail}" if tail else ""))
 
 def append(line):
