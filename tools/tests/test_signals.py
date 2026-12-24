@@ -37,10 +37,11 @@ class Bus(unittest.TestCase):
 class PullRequests(Bus):
     def setUp(self):
         super().setUp()
-        self.pr = {"number": 7, "state": "open", "draft": False, "mergeable": True, "merged_at": None, "closed_at": None, "head": {"sha": A}}
+        self.pr = {"number": 7, "state": "open", "draft": False, "mergeable": True, "merged_at": None, "closed_at": None, "head": {"sha": A},
+                   "author_association": "MEMBER", "labels": []}
         self.runs, self.comments, self.stone, self.release = [], [], 4, None
 
-    def ci(self, conclusion, status="completed", number=1, workflow=1, at="2026-12-24T11:00:00Z"):
+    def ci(self, conclusion, status="completed", number=1, workflow=1, at="2026-12-24T10:00:00Z"):
         self.runs.append(dict(workflow_id=workflow, event="pull_request", run_number=number, status=status, conclusion=conclusion, created_at=at))
 
     def review(self, body, who="MEMBER"): self.comments.append(dict(id=len(self.comments) + 1, body=body, author_association=who))
@@ -141,6 +142,14 @@ class PullRequests(Bus):
         self.review(f"Claude Opus 5.6 review of {B[:8]}\nBlockers: 0"); self.assertEqual(self.round(*ask), ["review-clean"])
         self.assertEqual(self.run_tool("signals", "todo", "agent").stdout, "")
 
+    def test_no_review_is_wanted_right_after_a_push_or_of_a_strangers_change_or_a_fourth_time(self):
+        ask = ("--ask", "Opus"); self.ci("success", at="2026-12-24T11:30:00Z"); self.pr["author_association"] = "NONE"
+        self.assertEqual(self.round(*ask), ["opened", "ci-green"])
+        self.runs = []; self.ci("success"); self.assertEqual(self.round(*ask), [])
+        self.pr["labels"] = [{"name": "claude-review"}]; self.assertEqual(self.round(*ask), ["review-wanted"])
+        for i, want in enumerate((["review-wanted"], ["review-wanted"], [])):
+            self.pr["head"]["sha"] = str(i) * 40; self.assertEqual(self.round(*ask), ["pushed", "ci-green"] + want)
+
     def test_a_line_is_taken_by_one_and_comes_back(self):
         self.ci("failure"); self.round()
         self.assertEqual(self.next("--name", "conflict"), "")
@@ -158,7 +167,7 @@ class PullRequests(Bus):
     def test_only_one_item(self):
         self.assertEqual(self.round("--only", "7"), ["opened"]); self.ci("failure")
         self.assertEqual(self.round("--only", "7"), ["ci-red"]); self.assertEqual(self.round(), [])
-        self.assertEqual(self.round("--only", "8", **{f"{R}/issues/8": {"number": 8, "milestone": None, "state": "open"}}), [])
+        self.assertEqual(self.round("--only", "7,8", **{f"{R}/issues/8": {"number": 8, "milestone": None, "state": "open"}}), [])
         self.stone = 0; self.assertEqual(self.round("--only", "7"), ["left-milestone"])
 
     def test_a_budget(self):
