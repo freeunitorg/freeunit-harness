@@ -6,6 +6,8 @@
 # local: the variables of each function have a prefix of their own.
 #
 # Inputs (environment, defaults below): TREES OUT R WWW PORT CONNS APP_PROCS OHA
+# LOAD_CORES (0: oha gets every core that the server leaves; K: always the last K
+# cores, so that the load does not change with n) LOADGENS (oha processes)
 # SYSCPU (the cpu directory of sysfs; a test points it at a fake tree).
 # Docs: docs/perf/scaling-kit.md.
 
@@ -13,7 +15,7 @@
 export LC_ALL=C
 
 : "${TREES:=/t}" "${OUT:=/out}" "${R:=/tmp/prof-run}" "${WWW:=/www}" "${PORT:=18080}"
-: "${CONNS:=128}" "${APP_PROCS:=4}" "${OHA:=oha}" "${SYSCPU:=/sys/devices/system/cpu}"
+: "${CONNS:=128}" "${APP_PROCS:=4}" "${OHA:=oha}" "${LOAD_CORES:=0}" "${LOADGENS:=1}" "${SYSCPU:=/sys/devices/system/cpu}"
 
 die() { printf 'scaling: %s\n' "$*" >&2; exit 1; }
 
@@ -105,8 +107,11 @@ default_n() {  # the profile default: 3 router threads, or the core count when i
 usable_ns() {  # "1 2 3" -> the n that fit the cores; a warning on stderr for each other n
     un_out=""
     for un_n in $1; do
-        if [ "$un_n" -le "$NCORES" ]; then un_out="$un_out $un_n"
-        else printf '%s\n' "skipped n=$un_n: more than the $NCORES cores" >&2; fi
+        if [ "$un_n" -gt "$NCORES" ]; then
+            printf '%s\n' "skipped n=$un_n: more than the $NCORES cores" >&2
+        elif [ "$LOAD_CORES" -gt 0 ] && [ "$un_n" -gt $((NCORES - LOAD_CORES)) ]; then
+            printf '%s\n' "skipped n=$un_n: the last $LOAD_CORES of $NCORES cores are for the load" >&2
+        else un_out="$un_out $un_n"; fi
     done
     printf '%s\n' "${un_out# }"
 }
@@ -116,8 +121,10 @@ cpus_server() {  # n -> the first thread of cores 0..n-1
     echo "${cs_out#,}"
 }
 
-cpus_load() {  # n -> both threads of cores n..; the server siblings when no core is left
-    if [ "$1" -lt "$NCORES" ]; then
+cpus_load() {  # n -> both threads of cores n.. or of the last LOAD_CORES; the server siblings when no core is left
+    if [ "$LOAD_CORES" -gt 0 ]; then
+        cd_out=$(core_list $((NCORES - LOAD_CORES)) "$NCORES" 12)
+    elif [ "$1" -lt "$NCORES" ]; then
         cd_out=$(core_list "$1" "$NCORES" 12)
     else
         cd_out=$(core_list 0 "$NCORES" 2)
@@ -173,20 +180,34 @@ setup_www() {
     rm -rf "$WWW"; mkdir -p "$WWW"
     head -c 1024 /dev/zero | tr '\0' 'x' > "$WWW/1k.txt"
     chmod -R a+rX "$WWW"
+    case " ${WORKLOADS:-} " in *" tls"*|*" h2 "*)
+        openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 2 -subj /CN=lab \
+            -keyout "$WWW.key" -out "$WWW.crt" 2>/dev/null || die "openssl makes no test certificate"
+        cat "$WWW.crt" "$WWW.key" > "$WWW.pem" ;;
+    esac
     if [ "$(id -u)" = 0 ]; then chmod a+x /; fi
 }
 
+# static and capp keep their connections. conn, tls and tlsnew are static too: a new
+# connection for each request, TLS, and a full TLS handshake for each request. h2 is
+# tls over HTTP/2 with 16 streams in a connection; it needs a build with --h2.
 conf_for() {  # variant workload n
+    cf_tls="" cf_procs=$APP_PROCS
+    [ "$cf_procs" = auto ] && cf_procs=$3
+    case "$2" in
+        tls|tlsnew) cf_tls=', "tls": {"certificate": "lab"}' ;;
+        h2) cf_tls=', "tls": {"certificate": "lab", "http2": true}' ;;
+    esac
     case "$2" in
     capp) cat <<EOF
 {"settings": {"listen_threads": $3},
  "listeners": {"127.0.0.1:$PORT": {"pass": "applications/c"}},
- "applications": {"c": {"type": "external", "executable": "$TREES/$1/build/lab_capp", "processes": $APP_PROCS}}}
+ "applications": {"c": {"type": "external", "executable": "$TREES/$1/build/lab_capp", "processes": $cf_procs}}}
 EOF
     ;;
-    static) cat <<EOF
+    static|conn|tls|tlsnew|h2) cat <<EOF
 {"settings": {"listen_threads": $3},
- "listeners": {"127.0.0.1:$PORT": {"pass": "routes/s"}},
+ "listeners": {"127.0.0.1:$PORT": {"pass": "routes/s"$cf_tls}},
  "routes": {"s": [{"action": {"share": "$WWW\$uri"}}]}}
 EOF
     ;;
@@ -197,7 +218,8 @@ EOF
 url_for() {
     case "$1" in
     capp) echo "http://127.0.0.1:$PORT/" ;;
-    static) echo "http://127.0.0.1:$PORT/1k.txt" ;;
+    static|conn) echo "http://127.0.0.1:$PORT/1k.txt" ;;
+    tls|tlsnew|h2) echo "https://127.0.0.1:$PORT/1k.txt" ;;
     esac
 }
 
@@ -210,12 +232,16 @@ start_unit() {  # variant workload n -> sets SRV_PID; PRELOAD adds LD_PRELOAD
         --tmpdir "$R/tmp" --modulesdir "$TREES/$1/build/lib/unit/modules" $USER_ARGS \
         || die "unitd does not start ($1)"
     for _ in $(seq 100); do [ -S "$R/ctl.sock" ] && break; sleep 0.1; done
+    case $2 in tls|tlsnew|h2)
+        curl -s --unix-socket "$R/ctl.sock" -X PUT --data-binary "@$WWW.pem" http://l/certificates/lab \
+            | grep -q success || die "the certificate is rejected ($1)" ;;
+    esac
     conf_for "$1" "$2" "$3" > "$R/conf.json"
     curl -s --unix-socket "$R/ctl.sock" -X PUT --data-binary "@$R/conf.json" http://l/config | grep -q success \
         || { tail -5 "$R/log" >&2; die "config rejected ($1 $2 $3)"; }
     su_code=""
     for _ in $(seq 50); do
-        su_code=$(curl -s -o /dev/null -w '%{http_code}' "$(url_for "$2")")
+        su_code=$(curl -sk -o /dev/null -w '%{http_code}' "$(url_for "$2")")
         [ "$su_code" = 200 ] && break
         sleep 0.1
     done
@@ -233,29 +259,59 @@ stop_unit() {  # QUIT to the main process, then SIGKILL to what is left of our o
     sleep 0.3
 }
 
-oha_run() {  # seconds cpus url [json-file]
-    if [ -n "${4:-}" ]; then
-        taskset -c "$2" "$OHA" -z "${1}s" -w -c "$CONNS" --no-tui --output-format json "$3" > "$4" 2>/dev/null
-    else
-        taskset -c "$2" "$OHA" -z "${1}s" -c "$CONNS" --no-tui "$3" >/dev/null 2>&1
-    fi
+# load_part CPUS I: the I-th of LOADGENS equal parts of the cpu list, from 0
+load_part() {
+    printf '%s\n' "$1" | awk -F, -v g="$LOADGENS" -v i="$2" '{
+        if (NF < g) { print; exit }
+        a = int(NF * i / g); b = int(NF * (i + 1) / g)
+        for (k = a + 1; k <= b; k++) printf "%s%s", $k, (k < b ? "," : "\n") }'
+}
+
+# With LOADGENS=G, G oha processes share the cpus and the connections; the result
+# files are json-file and json-file.1 to .G-1, and read_oha adds them up.
+oha_run() {  # seconds cpus url [json-file [workload]]
+    or_opt=""
+    case $3 in https:*) or_opt="--insecure" ;; esac
+    case ${5:-} in conn|tlsnew) or_opt="$or_opt --disable-keepalive" ;; h2) or_opt="$or_opt --http2 -p 16" ;; esac
+    or_i=0 or_pids=""
+    while [ "$or_i" -lt "$LOADGENS" ]; do
+        or_cpus=$(load_part "$2" "$or_i") or_c=$(((CONNS + LOADGENS - 1) / LOADGENS))
+        or_f=/dev/null
+        if [ -n "${4:-}" ]; then or_f=$4; [ "$or_i" = 0 ] || or_f=$4.$or_i; fi
+        # shellcheck disable=SC2086  # or_opt is option words
+        taskset -c "$or_cpus" "$OHA" -z "${1}s" -w -c "$or_c" $or_opt --no-tui --output-format json "$3" \
+            > "$or_f" 2>/dev/null &
+        or_pids="$or_pids $!"
+        or_i=$((or_i + 1))
+    done
+    # Not a bare wait: sweep.sh has its frequency sampler in the background.
+    # shellcheck disable=SC2086  # one word per pid
+    wait $or_pids
 }
 
 # A missing or unreadable result is a failed load: read_oha prints nothing and
-# exits 1. It never turns it into a zero-throughput row.
+# exits 1. It never turns it into a zero-throughput row. With several oha
+# processes p50 is the mean weighted by requests and p99 is the largest one.
 read_oha() {  # json -> "ok bad rps p50_ms p99_ms"
-    python3 - "$1" <<'PY'
+    python3 - "$1" "$LOADGENS" <<'PY'
 import json, sys
-try:
-    d = json.load(open(sys.argv[1]))
-    rps = float(d["summary"]["requestsPerSec"])
-except Exception as e:
-    sys.exit("read_oha: no oha result in %s: %s" % (sys.argv[1], e))
-codes = d.get("statusCodeDistribution", {})
-ok = int(codes.get("200", 0))
-bad = sum(int(v) for k, v in codes.items() if k != "200") + sum(int(v) for v in d.get("errorDistribution", {}).values())
-lp = d.get("latencyPercentiles", {})
-print(ok, bad, round(rps, 1), round((lp.get("p50") or 0) * 1000, 4), round((lp.get("p99") or 0) * 1000, 4))
+ok = bad = rps = p50 = p99 = 0
+for i in range(int(sys.argv[2])):
+    name = sys.argv[1] + (".%d" % i if i else "")
+    try:
+        d = json.load(open(name))
+        r = float(d["summary"]["requestsPerSec"])
+    except Exception as e:
+        sys.exit("read_oha: no oha result in %s: %s" % (name, e))
+    codes = d.get("statusCodeDistribution", {})
+    ok += int(codes.get("200", 0))
+    bad += sum(int(v) for k, v in codes.items() if k != "200")
+    bad += sum(int(v) for v in d.get("errorDistribution", {}).values())
+    lp = d.get("latencyPercentiles", {})
+    rps += r
+    p50 += r * (lp.get("p50") or 0)
+    p99 = max(p99, lp.get("p99") or 0)
+print(ok, bad, round(rps, 1), round(p50 / rps * 1000 if rps else 0, 4), round(p99 * 1000, 4))
 PY
 }
 
@@ -283,7 +339,7 @@ finish_summary() {
 params_line() {
     case $1 in
     sweep) printf '%s %s\n' "params VARIANTS='$VARIANTS' WORKLOADS='$WORKLOADS' NS='$NS' RUNS=$RUNS DUR=$DUR WARM=$WARM" \
-                "CONNS=$CONNS APP_PROCS=$APP_PROCS PAIRS='${PAIRS:-}'" ;;
+                "CONNS=$CONNS APP_PROCS=$APP_PROCS LOAD_CORES=$LOAD_CORES LOADGENS=$LOADGENS PAIRS='${PAIRS:-}'" ;;
     locks) printf '%s %s\n' "params LOCKS=1 VARIANTS='$VARIANTS' WORKLOADS='$WORKLOADS' NS='$NS' LRUNS=$LRUNS LDUR=$LDUR" \
                 "WARM=$WARM CONNS=$CONNS APP_PROCS=$APP_PROCS SHIM='${SHIM:-}'" ;;
     profile) printf '%s %s %s\n' "params N=$N V=$V WORKLOADS='$WORKLOADS' PERF_SEC=$PERF_SEC C2C_G=$C2C_G LOAD_SEC=$LOAD_SEC" \

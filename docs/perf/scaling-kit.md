@@ -40,6 +40,13 @@ appears, and exits 3.
   `shared`. Without SMT, a `shared` row puts oha on the server cpus. The kit ignores `SERVER_CPUS` and `LOAD_CPUS`
   in `lab.env`. A sweep skips an n above the core count and says so in `run.log` and `meta.txt`. The profile
   default is N=3, or the core count when it is smaller (N=2 on the 2-core aarch64 box).
+- **Large machines.** `LOAD_CORES=K` keeps the load on the last K cores for every n, so that only the server
+  changes. `LOADGENS=G` starts G oha processes on equal parts of them; p99 is then the largest of the G.
+  `APP_PROCS=auto` starts one application process per router thread. `run.sh` does not pass these knobs on:
+  `tools/bench-away.py` ([bench-away.md](bench-away.md)) sets them.
+- **Workloads.** `capp` and `static` keep their connections. `conn` is static with a new connection for each
+  request. `tls`, `tlsnew` (a full handshake for each request) and `h2` (16 streams in a connection) need trees
+  that are built with `CONF_ARGS=--openssl`, and `--h2` for the last one.
 - **Interleaved rounds.** Round r runs every variant once, each with a fresh unitd, a 3 s warm-up and a `DUR`
   window. The variant order rotates by one per round. A drift of the box over the hours then spreads over all
   variants. analyze.py pairs the runs of one round.

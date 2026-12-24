@@ -9,6 +9,7 @@ Run: python3 -m unittest discover -s tools/tests -v
 """
 import importlib.util
 import io
+import json
 import os
 import shlex
 import shutil
@@ -82,6 +83,27 @@ class TopologyTest(Base):
         # two cores without SMT, n=2: no free core and no sibling. The load set must not be empty.
         out = self.cpus(["0", "1"], ["cpus_server 2", "cpus_load 2", "cpus_load 1"])
         self.assertEqual(out, ["2", "0,1", "0,1", "1"])
+
+    def test_load_cores_are_fixed(self):
+        sib = ["0,4", "1,5", "2,6", "3,7"] * 2
+        out = self.cpus(sib, ["LOAD_CORES=2", "cpus_load 1", "cpus_load 2", 'usable_ns "1 2 3" 2>/dev/null'])
+        self.assertEqual(out, ["4", "2,6,3,7", "2,6,3,7", "1 2"])
+
+
+class LoadTest(Base):
+    def test_load_parts_cover_every_cpu_once(self):
+        r = self.lib('for i in 0 1 2; do load_part 0,1,2,3,4,5,6 $i; done; LOADGENS=4; load_part 0,1 3', LOADGENS="3")
+        self.assertEqual(r.stdout.split(), ["0,1", "2,3", "4,5,6", "0,1"])
+
+    def test_results_are_added_up(self):
+        for i, (rps, ok, p50, p99) in enumerate(((100, 10, .001, .002), (300, 30, .003, .009))):
+            with open(os.path.join(self.tmp, "o.json" + (".%d" % i if i else "")), "w") as f:
+                json.dump({"summary": {"requestsPerSec": rps}, "statusCodeDistribution": {"200": ok, "503": 1},
+                           "latencyPercentiles": {"p50": p50, "p99": p99}}, f)
+        r = self.lib('read_oha "$T/o.json"', T=self.tmp, LOADGENS="2")
+        self.assertEqual(r.stdout.split(), ["40", "2", "400.0", "2.5", "9.0"])
+        r = self.lib('read_oha "$T/o.json"', T=self.tmp, LOADGENS="3")  # one of them died
+        self.assertEqual((r.returncode, r.stdout), (1, ""))
 
 
 class ParamsTest(Base):
