@@ -64,6 +64,9 @@ managed boxes cannot show it to this account. Until then: `PERF_WINDOW=01:00-06:
 It avoids CI, apt upgrades and daytime sessions. Shorter jobs run any time the gate passes. A run hit by load
 that starts mid-job shows up as a NOISY null gate, which is why every A/B job carries its own null phase.
 
+**Lock.** `remote.sh` and the scaling kit also take `/tmp/fu-bench.lock`, the lock that `tools/release-bench.py` and
+`tools/bench_slot.py` take ([bench-slot.md](bench-slot.md)), so two kits never measure at the same time.
+
 **Claim.** `remote.sh` writes `$CLAIM_DIR/CLAIMED-perflab-<run-id>` under `flock $CLAIM_DIR/.perflab.lock`:
 
 ```

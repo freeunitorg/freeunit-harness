@@ -15,10 +15,12 @@ LAB=$(cd "$(dirname "$0")" && pwd)
 W=$REMOTE_WORKDIR
 CLAIM="$CLAIM_DIR/CLAIMED-perflab-$RUN_ID"
 STATUS=1
+BENCH_LOCK=${BENCH_LOCK:-/tmp/fu-bench.lock}  # the lock of tools/bench_slot.py, which can take it over
 log() { printf '%s\n' "[$(date +%H:%M:%S)] $*"; }
 finish() {
     [ -n "${CONTAINER:-}" ] && docker rm -f "$CONTAINER" >/dev/null 2>&1
     rm -f "$CLAIM"
+    [ -n "${HOLD:-}" ] && rm -rf "$BENCH_LOCK"
     echo "$STATUS" > "$RUN/exit"
 }
 trap finish EXIT
@@ -90,6 +92,7 @@ in_window() {
 }
 gate() {  # sets GATE_MSG; 0 idle, 1 busy
     other_claims
+    [ -z "${HOLD:-}" ] && [ -d "$BENCH_LOCK" ] && OTHER="$OTHER $(cat "$BENCH_LOCK/owner" 2>/dev/null)"
     if [ -n "$OTHER" ]; then GATE_MSG="claimed by:$OTHER"; return 1; fi
     if ! in_window; then GATE_MSG="outside PERF_WINDOW $PERF_WINDOW for a ${EST_MIN} min job"; return 1; fi
     gt_b=$(cpu_busy_pct 10)
@@ -115,6 +118,11 @@ wait_idle "${WAIT_MAX_MIN:-30}"
 flock -w 60 9 || busy_exit "another lab job holds the claim lock"
 other_claims   # under the lock only claims are rechecked; CPU was checked just above
 [ -z "$OTHER" ] || busy_exit "claimed by:$OTHER"
+mkdir "$BENCH_LOCK" 2>/dev/null || busy_exit "locked by: $(cat "$BENCH_LOCK/owner" 2>/dev/null)"
+HOLD=1
+printf '%s\n' "perf-job $JOB of $LAB_WHO, $(date '+%F %T %Z')" > "$BENCH_LOCK/owner"
+printf 'pid=%s\nstart=%s\nboot=%s\nowner=%s\n' "$$" "$(sed 's/.*) //' /proc/$$/stat | cut -d' ' -f20)" \
+    "$(cat /proc/sys/kernel/random/boot_id)" "perf-job $JOB" > "$BENCH_LOCK/holder"
 cat > "$CLAIM" <<EOF
 format=perflab-1
 who=$LAB_WHO

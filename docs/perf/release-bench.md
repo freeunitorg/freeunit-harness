@@ -62,8 +62,8 @@ ALPINE_BENCH_PHP="--config=php-config85 --lib-path=/usr/lib/php85"
 Every key is explained in `tools/perf-lab/lab.env.example`. `--role local` measures on this machine without ssh, to try
 the tool; such a run does not count for `--check`.
 
-The run holds `/tmp/fu-bench.lock` on each host, a directory with an `owner` file, and waits up to an hour for it. Every
-other benchmark on these hosts must take the same lock. It then waits until the CPU is at most 10% busy.
+The run holds `/tmp/fu-bench.lock` on each host and waits up to an hour for it. The perf lab and `tools/bench_slot.py`
+take the same lock, see [bench-slot.md](bench-slot.md). It then waits until the CPU is at most 10% busy.
 
 ## Who starts it
 

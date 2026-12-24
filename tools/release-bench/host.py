@@ -30,10 +30,10 @@ import time
 import traceback
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
+sys.path[:0] = [HERE, os.path.dirname(HERE)]  # beside this file on a host, above it in the checkout
+import bench_slot  # noqa: E402
 import judge  # noqa: E402
 
-LOCK = "/tmp/fu-bench.lock"  # shared with every other benchmark on the host
 BUSY = 75
 SIDES = ("a1", "b1", "a2")
 PORT = 18400
@@ -75,32 +75,6 @@ def stop_on_signal(signum, _frame):
 
 
 # ---- the host: lock, quiet, source ----------------------------------------
-
-@contextlib.contextmanager
-def lock(owner, wait):
-    """Hold LOCK. Never touches a lock that another run made."""
-    end = time.monotonic() + wait
-    said = False
-    while True:
-        try:
-            os.mkdir(LOCK)
-            break
-        except FileExistsError:
-            if not said:
-                with contextlib.suppress(OSError):
-                    say("waiting for the lock of: " + open(LOCK + "/owner").read().strip())
-                said = True
-            if time.monotonic() > end:
-                say("the host is busy")
-                raise SystemExit(BUSY) from None
-            time.sleep(5)
-    try:
-        with open(LOCK + "/owner", "w") as f:
-            f.write("%s %s\n" % (owner, time.strftime("%Y-%m-%d %H:%M:%S %Z")))
-        yield
-    finally:
-        shutil.rmtree(LOCK, ignore_errors=True)
-
 
 def busy_percent(seconds=5):
     def read():
@@ -521,6 +495,7 @@ def in_container(job, path, root):
     name = "release-bench-%d" % os.getpid()
     cmd = [
         "docker", "run", "--rm", "--init", "--name", name,
+        "--label", "fu-bench-job=" + os.path.basename(root),
         "--user", f"{os.getuid()}:{os.getgid()}", "--cap-add", "PERFMON",
         "--security-opt", "seccomp=unconfined", "-e", "HOME=/tmp",
         "-v", f"{root}:{root}", "-v", f"{job['oha']}:{job['oha']}:ro", "-w", root,
@@ -555,7 +530,7 @@ def main():
     if siblings and job["load_cpu"] in re.split("[,-]", siblings.strip()):
         say("the server core and the load core are one physical core: %s" % siblings.strip())
         return 1
-    with lock(job["owner"], job["wait"]):
+    with bench_slot.lock(job["owner"], job["wait"] / 60, root):
         job["todo"] = fetch(job, root)
         with open(path, "w") as f:
             json.dump(job, f)
