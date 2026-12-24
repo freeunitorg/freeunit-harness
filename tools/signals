@@ -67,12 +67,23 @@ def pages(path, key=None):
         page += 1
 
 # ---- the log ----
+def whole(t):
+    """Is it a signal with all its keys? Anybody can write a line: one with a key missing must not stop the readers."""
+    name = t.get(KEY)
+    if not isinstance(name, str) or name not in NAMES or not isinstance(t.get("x-fu-who"), str): return False
+    if NAMES[name]["topic"] in ("lock", "job", "disk"): return isinstance(t.get("box"), str)
+    if name == "released": return isinstance(t.get("x-fu-release"), str)
+    if NAMES[name]["topic"] == "budget": return isinstance(t.get("x-fu-budget"), str)
+    if type(t.get("issue")) is int: return NAMES[name]["topic"] == "life"
+    by = NAMES[name]["topic"] not in ("review", "ask") or isinstance(t.get("x-fu-by"), str)
+    return type(t.get("pr")) is int and isinstance(t.get("sha"), str) and by and (NAMES[name]["topic"] != "ci" or type(t.get("x-fu-n")) is int)
+
 def log():
     """The signals of the log, oldest first."""
     out = []
     for line in inbox.read_log():
         t = inbox.tail_of(line)
-        if t.get(KEY) in NAMES: out.append(dict(t, line=line, **{k: inbox.parse(line)[k] for k in ("ts", "id")}))
+        if whole(t): out.append(dict(t, line=line, **{k: inbox.parse(line)[k] for k in ("ts", "id")}))
     return out
 
 def topic(name, t):
@@ -84,7 +95,8 @@ def hold(held, s):
     """Put a signal in its place. A new head makes the CI and the reviews of the old one void, and nobody has to review a
     head that has its review, failed its CI or has a conflict."""
     k = topic(s[KEY], s); held[k] = s
-    void = {"pushed": ("ci", "review", "ask"), "ci-red": ("ask",), "ci-stuck": ("ask",), "conflict": ("ask",)}.get(s[KEY], ())
+    void = {"pushed": ("ci", "review", "ask"), "ci-red": ("ask",), "ci-stuck": ("ask",), "conflict": ("ask",),
+            "merged": ("ask", "ready"), "closed": ("ask", "ready"), "left-milestone": ("ask", "ready")}.get(s[KEY], ())
     for o in [o for o in held if o[0] == k[0] and (o[1] in void or (k[1] == "review" and o[1:] == ("ask", k[2])))]: del held[o]
 
 def last(signals):
@@ -134,7 +146,7 @@ def reviews(comments, sha):
     """reviewer -> (signal, id and time of the comment), from the newest comment of each reviewer that names this head. Only a written "Blockers: N" is a
     verdict. Everything else is prose, which a script must not judge: it becomes review-new for an agent."""
     out = {}
-    for c in comments:
+    for c in sorted(comments, key=lambda c: c["updated_at"]):            # an older review that was edited is the newest word
         head = c["body"][:400]
         if c["author_association"] not in TRUSTED or not re.search(r"\breview", head, re.I): continue
         if not any(sha.startswith(m.lower()) for m in READ.findall(head)): continue
@@ -202,15 +214,18 @@ def tell_pr(r, a, n, p, item, fact):
         r.tell(verdict, {**me, "x-fu-by": by, **comment}, same=("sha", *comment)); verdicts[by] = verdict
     if p["mergeable"] is False: r.tell("conflict", me, same=())
     elif p["mergeable"] and r.held.get((n, "merge", ""), {}).get(KEY) == "conflict": r.tell("conflict-gone", me, same=())
-    if n == a.candidate or p["mergeable"] is None: return
+    if n == a.candidate: return
     gate = [v for by, v in verdicts.items() if by == a.gate or not a.gate]
-    done = name == "ci-green" and p["mergeable"] and not p["draft"] and "review-blocker" not in verdicts.values() and not fact("hold", n)
+    done = name == "ci-green" and p["mergeable"] is not False and not p["draft"] and "review-blocker" not in verdicts.values() and not fact("hold", n)
+    ok = done and "review-new" not in verdicts.values() and ("review-clean" in gate or fact("nodsh", n))
+    told = r.held.get((n, "ready", ""), {})
+    if p["mergeable"] is None and ok and told.get("sha") == sha: return            # GitHub still works it out: what was told stays
+    done, ok = done and p["mergeable"], ok and p["mergeable"]
     known = p["author_association"] in TRUSTED or ASK_LABEL in [l["name"] for l in p["labels"]]
     for by in a.ask if done and known and age >= ASK_REST else ():
         if by not in verdicts and len({k for k in r.asked if k[:2] == (n, by)} | {(n, by, sha)}) <= ASK_MAX: r.tell("review-wanted", {**me, "x-fu-by": by})
-    ok = done and "review-new" not in verdicts.values() and ("review-clean" in gate or fact("nodsh", n))
     if ok: r.tell("ready", me, who="agent" if fact("yes", n) else None, same=("sha", "x-fu-who"))
-    elif r.held.get((n, "ready", ""), {}).get(KEY) == "ready": r.tell("not-ready", me, same=())
+    elif told.get(KEY) == "ready": r.tell("not-ready", me, same=())
 
 # ---- a machine ----
 def cmd_box(a):
@@ -260,15 +275,18 @@ def waiting(who, free=False):
     acks, claims, first = {}, {}, {}
     # the same review can be wanted twice, before and after a red CI of one head: it is one job, so one answer counts for both
     job = lambda s: first.setdefault((s["pr"], s["x-fu-by"], s["sha"]), s["id"]) if s[KEY] == "review-wanted" else s["id"]
-    names = {s["id"]: job(s) for s in log()}
+    signals = log(); names = {s["id"]: job(s) for s in signals}
+    unread = {s["id"] for s in signals if s[KEY] == "review-new"}                  # only a verdict (cmd_read) answers these
     for l in inbox.read_log():
         m, t = inbox.parse(l), inbox.tail_of(l)
-        line = names.get(t.get("re"), t.get("re"))
+        line = t.get("re") if isinstance(t.get("re"), str) else ""; line = names.get(line, line)
         if t.get(KEY):                                      # ids are short: only an answer after its line counts
             if names.get(m["id"]) == m["id"]: acks.pop(m["id"], 0); claims.pop(m["id"], 0)
-        elif m["kind"] == "ack": acks[line] = 1
-        elif m["kind"] == "claim": claims[line] = when(m["ts"]) + datetime.timedelta(minutes=t.get("ttl_min", 60))
-    return [s for s in live(last(log())) if s["x-fu-who"] == who and names[s["id"]] not in acks and not (free and claims.get(names[s["id"]], now()) > now())]
+        elif m["kind"] == "ack" and line not in unread: acks[line] = 1
+        elif m["kind"] == "claim":
+            try: claims[line] = when(m["ts"]) + datetime.timedelta(minutes=t.get("ttl_min", 60))
+            except (TypeError, ValueError, OverflowError): pass                    # not a claim of ours
+    return [s for s in live(last(signals)) if s["x-fu-who"] == who and names[s["id"]] not in acks and not (free and claims.get(names[s["id"]], now()) > now())]
 
 def cmd_todo(a):
     for s in waiting(a.who): print(s["line"])

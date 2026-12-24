@@ -133,6 +133,7 @@ class PullRequests(Bus):
         self.review(f"Claude Fable 5.2 review of {A[:8]}. See below."); self.assertEqual(self.round(), ["review-new", "not-ready"])
         self.comments.pop(); self.round()
         self.review(f"DeepSeek second review of {A[:8]}. One more remark.")
+        self.comments[-1]["updated_at"] = "2026-12-24T10:50:00Z"
         self.assertEqual(self.round(), ["review-new", "not-ready"])
         self.assertEqual(self.run_tool("signals", "read", line.split()[3], "clean").returncode, 1)
 
@@ -155,6 +156,34 @@ class PullRequests(Bus):
         self.pr["labels"] = [{"name": "claude-review"}]; self.assertEqual(self.round(*ask), ["review-wanted"])
         for i, want in enumerate((["review-wanted"], ["review-wanted"], [])):
             self.pr["head"]["sha"] = str(i) * 40; self.assertEqual(self.round(*ask), ["pushed", "ci-green"] + want)
+
+    def test_ready_does_not_outlive_its_reasons(self):
+        self.ci("success"); self.review(f"DeepSeek review of {A[:8]}\nBlockers: 0"); self.round()
+        self.pr["mergeable"] = None; self.assertEqual(self.round(), [])           # GitHub still works it out
+        self.ci("failure", number=2); self.assertEqual(self.round(), ["ci-red", "not-ready"])
+        self.ci("success", number=3); self.pr["mergeable"] = True; self.assertEqual(self.round(), ["ci-green", "ready"])
+        self.pr["head"]["sha"], self.pr["mergeable"], self.runs = B, None, []; self.assertEqual(self.round(), ["pushed", "not-ready"])
+        self.pr["head"]["sha"], self.pr["mergeable"] = A, True; self.ci("success"); self.assertIn("ready", self.round())
+        self.pr.update(state="closed", closed_at="2026-12-24T11:30:00Z"); self.round()
+        self.assertNotIn("ready", json.loads(self.run_tool("signals", "state").stdout)["items"]["7"])
+
+    def test_an_older_review_that_was_edited_is_the_newest_word(self):
+        self.ci("success"); self.review(f"DeepSeek review of {A[:8]}\nBlockers: 0"); self.review(f"DeepSeek second review of {A[:8]}\nBlockers: 0")
+        self.assertIn("ready", self.round())
+        self.comments[0].update(body=f"DeepSeek review of {A[:8]}\nBlockers: 1", updated_at="2026-12-24T11:00:00Z")
+        self.assertEqual(self.round(), ["review-blocker", "not-ready"])
+
+    def test_odd_lines_do_not_stop_the_readers(self):
+        self.ci("failure"); self.round(); job = self.run_tool("signals", "todo", "agent").stdout
+        for kind, tail in (("claim", {"re": job.split()[3], "ttl_min": "60"}), ("claim", {"re": ["x"]}), ("ack", {"re": {}}),
+                           ("fact", {"x-fu-signal": "review-wanted"}), ("fact", {"x-fu-signal": "ready", "pr": 7}), ("fact", {"x-fu-signal": ["a"]})):
+            self.assertEqual(self.run_tool("inbox", "send", kind, "odd", "--json", json.dumps(tail)).returncode, 0)
+        for cmd in ("todo", "agent"), ("state",), ("next", "agent"): self.assertEqual(self.run_tool("signals", *cmd).returncode, 0)
+        self.assertEqual(self.run_tool("signals", "todo", "agent").stdout, job)
+
+    def test_an_ack_does_not_hide_an_unread_review(self):
+        self.review(f"Fable review of {A[:8]}. See below."); self.round(); line = self.run_tool("signals", "todo", "agent").stdout
+        self.run_tool("inbox", "ack", line.split()[3]); self.assertEqual(self.run_tool("signals", "todo", "agent").stdout, line)
 
     def test_a_red_ci_in_between_does_not_make_a_second_paid_review(self):
         ask = ("--ask", "Opus"); self.ci("success"); self.round(*ask)
@@ -214,6 +243,10 @@ class Machines(Bus):
                 with open(f"{root}/jobs/{name}/out/job.json", "w") as f: json.dump(j, f)
         floor("1K"); job("20261224T000000-1", exit=1, stopped=""); job("20261224T010000-1", exit=0, stopped="")
         self.assertEqual(self.box("--root", root), ["free", "job-done"])
+        job("20261224T011000-1", exit=0, stopped=""); job("20261224T012000-1", exit=0, stopped="")
+        self.assertEqual(self.box("--root", root), ["job-done", "job-done"])
+        with open(self.env["INBOX_LOG"]) as f: ids = [l.split()[3] for l in f]
+        self.assertEqual(len(set(ids)), len(ids))                                  # an answer to one is no answer to the other
         os.makedirs(self.path("lock")); job("20261224T020000-1")
         self.assertEqual(self.box("--root", root), ["busy"])
         self.assertEqual(self.box("--root", root), [])
