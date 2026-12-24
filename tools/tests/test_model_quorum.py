@@ -118,6 +118,24 @@ class QuorumTest(unittest.TestCase):
         self.assertIn("+int on_top_of_x;", diff)
         self.assertNotIn("new_line_of_x", diff)
 
+    def test_prepare_makes_a_run_for_each_commit(self):
+        self.prepared()
+        self.git("checkout", "-q", "-B", "w", "master")
+        for n in (1, 2):
+            self.write("src/b.c", f"int\ncalled(void)\n{{\n    return {n};\n}}\n\n\nint\nother(void)\n{{\n    return 0;\n}}\n")
+            self.write("src/a.c", f"int\nf(void)\n{{\n    return called() + {n};\n}}\n\n\nint\nuser(void)\n{{\n    return f();\n}}\n")
+            self.git("add", "-A"); self.git("commit", "-q", "-m", f"commit {n}")
+        self.write("src/a.c", "int\nf(void)\n{\n    return called() + 3;\n}\n\n\nint\nuser(void)\n{\n    return f();\n}\n")
+        self.git("add", "-A"); self.git("commit", "-q", "-m", "commit 3")
+        self.git("update-ref", "refs/pull/4/head", "HEAD")
+        made = mq.prepare("each", {"A": "4"}, CHOICES, "Sound?", url=self.repo, each=True)
+        self.assertEqual([os.path.basename(d) for d in made], ["each-01", "each-02", "each-03"])
+        text = mq.prompt("each-03", direct=True)
+        for part in ("commit 3", "+    return called() + 3;", "src/b.c:1 (called)\nint\ncalled(void)", "(calls a changed function)\nint\nuser(void)"): self.assertIn(part, text)
+        for part in ("commit 2", "other(void)"): self.assertNotIn(part, text)
+        self.assertNotIn("calls a changed function", mq.prompt("each-03"))
+        self.cli("prepare", "each", "--pr", "4", "--choice", "X=a", "--choice", "Y=b", "-q", "?", "--url", "https://host.invalid/a/b", "--each-commit", code=1)
+
     def test_prepare_refuses_bad_input(self):
         good = ["--pr", "X=1", "--choice", "X=a", "--choice", "Y=b", "-q", "?"]
         for args in (["../x", *good], ["t", *good, "--url", "ssh://github.com/a/b"], ["t", *good, "--url", "https://user:pw" + "@host.invalid/a/b"],
@@ -159,6 +177,15 @@ class QuorumTest(unittest.TestCase):
         with open(os.path.join(tree, "base", "src", "a.c"), "a") as f: f.write(x + "\n")     # a line the base has can be guessed
         self.assertEqual(mq.judge(p, tree, [("X", x), ("Y", y)], [], "X", None), ("void", "no new line quoted from X"))
 
+    def test_a_single_change_counts_a_line_that_the_old_file_has_elsewhere(self):
+        self.prepared()
+        d = mq.prepare("one", {"X": "1"}, CHOICES, "Sound?", url=self.repo)
+        line = "    new_line_of_x(task);"
+        with open(os.path.join(d, "tree", "base", "src", "a.c"), "a") as f: f.write(line + "\n")
+        p = mq.packet("one")
+        self.assertEqual(mq.judge(p, os.path.join(d, "tree"), [("X", line)], [], "X", None)[0], "vote")
+        self.assertEqual(mq.judge(p, os.path.join(d, "tree"), [("X", "a_line_from_nowhere();")], [], "X", None)[0], "void")
+
     def test_locate_finds_invented_code(self):
         tree = os.path.join(self.prepared(), "tree")
         for f, want in (({"file": "src/a.c", "target": "X", "lines": "3", "quote": "new_line_of_x(task);"}, "quote found"),
@@ -183,7 +210,8 @@ class QuorumTest(unittest.TestCase):
         self.assertIsNone(self.vote("blind-free")["choice"])
         self.assertEqual(self.vote("good-free")["findings"][0]["located"], "quote found")
         with open(os.path.join(self.bin, "calls")) as f: calls = [json.loads(x) for x in f]
-        self.assertEqual([c["first"] for c in calls], [True, False, True, False])
+        self.assertEqual(sorted(c["first"] for c in calls), [False, False, True, True])      # the models run side by side
+        self.assertEqual(list(mq.packet("t")["order"].values()), [0, 1, 0, 1])
         for c in calls:
             self.assertNotIn("OPENROUTER_API_KEY", c["env"])
             self.assertEqual(c["cwd"], os.path.join(self.tmp, "q", "t", "tree"))
@@ -238,7 +266,7 @@ class QuorumTest(unittest.TestCase):
             if isinstance(r, int): raise urllib.error.HTTPError(mq.ROUTER, r, "x", {}, io.BytesIO(b'{"error": "busy"}'))
             return io.BytesIO(b": wait\n" + b"".join(r) + b"data: [DONE]\n")
         stop = chunk(delta={}, finish_reason="stop")
-        with mock.patch.object(mq.urllib.request, "urlopen", fake), mock.patch.object(mq, "WAITS", (0, 0)), contextlib.redirect_stdout(io.StringIO()):
+        with mock.patch.object(mq.urllib.request, "urlopen", fake), mock.patch.object(mq, "WAITS", (0, 0)), mock.patch.object(mq, "STEP", 0), contextlib.redirect_stdout(io.StringIO()):
             for name, replies, want in (("ok", [429, [chunk(delta={"content": good}), stop]], "vote"), ("long", [[chunk(delta={"content": good}, finish_reason="length")]], "unavailable"),
                                         ("empty", [[stop]], "void"), ("busy", [429, 503, 429], "unavailable"), ("gone", [404], "unavailable")):
                 served[:] = replies
@@ -248,6 +276,27 @@ class QuorumTest(unittest.TestCase):
         text = asked[0]["messages"][1]["content"]
         self.assertIn("int f(void)", text)
         self.assertNotIn("The current directory holds", text)
+
+    def test_a_broken_connection_and_several_runs(self):
+        self.prepared()
+        mq.prepare("u", {"X": "1", "Y": "2"}, CHOICES, "Which one?", url=self.repo)
+        whole = "SEEN: X | new_line_of_x(task);\nSEEN: Y | new_line_of_y(task);\nNONE: clean\nVERDICT: Y\nWHY: small\nCHANGE: a test"
+
+        class Broken(io.BytesIO):
+            def __iter__(self):
+                yield self.getvalue()
+                raise ConnectionResetError(104, "reset")
+        reply = lambda text: Broken(b"data: " + json.dumps({"choices": [{"delta": {"content": text}}]}).encode() + b"\n")
+        for wait, served, want in (("0", [whole, whole], ["vote", "vote"]), ("0", ["SEEN: X | a", ""], ["unavailable"] * 2),
+                                   ("1", ["", whole, whole], ["vote", "vote"])):
+            shutil.rmtree(os.path.join(self.tmp, "q", "t", "votes"), ignore_errors=True)
+            shutil.rmtree(os.path.join(self.tmp, "q", "u", "votes"), ignore_errors=True)
+            with (mock.patch.object(mq.urllib.request, "urlopen", lambda *a, **k: reply(served.pop(0))), mock.patch.object(mq, "WAITS", (0, 0)),
+                  mock.patch.object(mq, "STEP", 0), contextlib.redirect_stdout(io.StringIO())):
+                self.assertEqual(mq.main(["run", "t", "u", "-m", "openrouter/v/a:free", "--wait", wait]), 1)
+            got = [mq.votes(x)[0]["quorum"] for x in ("t", "u")]
+            self.assertEqual(([q["status"] for q in got], served), (want, []))
+        self.assertIn("reset", " ".join(str(q.get("broken")) for q in got))
 
     def test_openrouter_model_inside_opencode(self):
         self.prepared()

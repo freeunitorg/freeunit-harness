@@ -2,12 +2,17 @@
 """model-quorum -- one blind vote per open model on a public FreeUnit change, every reason and finding checked by hand.
 
   model-quorum prepare <run> --pr [LABEL=]N ... --choice KEY=MEANING ... -q TEXT|@FILE [--base BRANCH|#N] [--url URL]
+                             [--each-commit]
                              fetch the public pull request heads, write the tree, the diffs and the prompt; asks no model.
-                             --base "#N" is the head of pull request N, for a change that stands on top of it
+                             --base "#N" is the head of pull request N, for a change that stands on top of it.
+                             --each-commit makes one run per commit of one pull request: <run>-01, <run>-02 and so on
   model-quorum prompt <run>  print the prompt; read it before the first vote
-  model-quorum run <run> -m PROVIDER/MODEL ... [--jobs N] [--timeout SEC] [--retry-void] [--allow-paid]
-                             ask each model once. opencode/<id> runs in OpenCode, in its own session and empty home, and
-                             can read the code. openrouter/<id>:free is one API request and sees the changed functions only.
+  model-quorum run <run> ... -m PROVIDER/MODEL ... [--jobs N] [--wait MIN] [--timeout SEC] [--retry-void] [--allow-paid]
+                             ask each model once for each run. --jobs: OpenCode processes in all, or requests at once
+                             for each model of OpenRouter. --wait: how long to come back to a model that OpenRouter
+                             refuses. opencode/<id> runs in OpenCode, in its own session and empty home, and
+                             can read the code. openrouter/<id>:free is one API request and sees the changed functions, their
+                             callers and the functions that they call.
                              opencode+openrouter/<id>:free is the same OpenRouter model inside OpenCode, so it can read the code
   model-quorum add <run> FILE
                              take a review made elsewhere (dsh, for example) in the fu-findings/1 format as one more voter;
@@ -30,7 +35,7 @@ or under QUORUM_ROOT. Procedure: skills/freeunit-quorum/SKILL.md.
 
 Exit: 0 done; 1 a refusal, or for `run` and `report` too few votes or something of a voter that is not checked yet;
 2 a usage or setup error."""
-import argparse, concurrent.futures, hashlib, io, json, os, re, shlex, shutil, signal, subprocess, sys, tarfile, tempfile, time
+import argparse, concurrent.futures, hashlib, io, itertools, json, os, re, shlex, shutil, signal, subprocess, sys, tarfile, tempfile, threading, time
 import urllib.error, urllib.request
 
 HERE = os.path.dirname(os.path.realpath(__file__))
@@ -41,10 +46,12 @@ import opencode                                                    # the one rea
 SCHEMA = "fu-findings/1"
 URL = "https://github.com/freeunitorg/freeunit"
 EMBED_MAX = 200_000                                                # bytes of diffs that go into the prompt itself
+NEAR_MAX = 120_000                                                 # characters of callers and called functions, for a model without tools
 SEVERITIES = ("blocker", "important", "minor")
 FREE = re.compile(r"opencode/(big-pickle|[\w.-]+-free)(#\w+)?|(opencode\+)?openrouter/[\w.-]+/[\w.-]+:free")
 ROUTER = "https://openrouter.ai/api/v1"
 VIA = "opencode+openrouter/"
+STEP = 3.1                                                         # seconds between two requests to OpenRouter: 20 a minute
 WAITS = (15, 30, 60)                                               # seconds before each new try after a refusal of OpenRouter
 RUN_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 LABEL = re.compile(r"[A-Z][A-Z0-9]{0,7}")
@@ -74,9 +81,11 @@ QUESTION
 HOW TO WORK
 Read the whole functions around each change and every callee involved. For each changed line ask: which process or thread
 runs it and with which privileges, who else holds the object, what happens on the error path, and what happens when it
-is repeated. A finding is a defect, not a description of what the change does. Try to disprove each one before you list
-it, and compare it with base/: a behaviour that base/ already has was not added by the change. A cost that the commit
-message states openly is not a defect. No style remarks.
+is repeated. For each object that the changed lines use, store or post to ask: who owns it, on which thread does it end, and
+what happens when it ends just before, during or just after these lines. A suspicion counts when you can name the order of
+events: say which step you could not check, somebody else checks it. A finding is a defect, not a description of what the
+change does. Try to disprove each one before you list it, and compare it with base/: a behaviour that base/ already has
+was not added by the change. A cost that the commit message states openly is not a defect. No style remarks.
 
 ANSWER
 Use these labelled lines, each label at the start of a line, no table and no JSON. First, for {every}, one line that shows
@@ -156,35 +165,72 @@ def unpack(repo, sha, dest):
                 with open(path, "wb") as f: shutil.copyfileobj(tar.extractfile(m), f)
 
 
-def prepare(name, prs, choices, question, base="master", url=URL):
-    """Write the run directory. prs: {label: number}, choices: {key: meaning}."""
+def functions(files):
+    """{name: (path, line, text)} of the C functions in {path: source}, by the layout of our style: the name starts a line,
+    the braces of the body stand alone in the first column."""
+    out = {}
+    for path, text in files.items():
+        lines = text.split("\n")
+        for i, line in enumerate(lines):
+            m = re.match(r"([a-z]\w*)\(", line)
+            if not m or not i: continue
+            top = next((j for j in range(i, min(i + 12, len(lines))) if lines[j].startswith("{") or lines[j].endswith(";")), None)
+            if top is None or not lines[top].startswith("{"): continue
+            end = next((j for j in range(top, len(lines)) if lines[j] == "}"), len(lines) - 1)
+            out.setdefault(m.group(1), (path, i, "\n".join(lines[i - 1:end + 1])))
+    return out
+
+
+def neighbours(tree, wide):
+    """The callers of the changed functions and the functions that these call, for a model that cannot read files. Names in
+    the changed lines come first, then the rest of the changed functions, then what the first ones call."""
+    files = {}
+    for path, dirs, names in os.walk(os.path.join(tree, "src")):
+        dirs[:] = sorted(x for x in dirs if x != "test")
+        for x in sorted(names):
+            if x.endswith((".c", ".h")):
+                with open(os.path.join(path, x), encoding="utf-8", errors="replace") as f: files[os.path.relpath(os.path.join(path, x), tree)] = f.read()
+    known, body = functions(files), []
+    for part in re.split(r"(?m)^diff --git ", wide):               # a test shows how it is called, not what is around it
+        if re.match(r"a/src/(?!test/)", part): body += [x for x in part.split("\n") if re.match(r"[-+ ]", x) and not re.match(r"(---|\+\+\+) ", x)]
+    words = lambda lines: [w for x in lines for w in re.findall(r"\b[a-z]\w*\b", x)]
+    shown = {m.group(1) for x in body if (m := re.match(r"[-+ ]([a-z]\w*)\(", x))}
+    pick = lambda names: [w for w in dict.fromkeys(names) if w in known and w not in shown]
+    calls = pick(words(x for x in body if x[0] != " ") + words(body))
+    calls = list(dict.fromkeys(calls + pick(words(known[w][2] for w in calls[:12]))))
+    users = [w for w in known if w not in shown and w not in calls and not shown.isdisjoint(re.findall(r"\w+", known[w][2]))]
+    out = []
+    for what, names, room in (("calls a changed function", users, NEAR_MAX // 4), ("called", calls, NEAR_MAX * 3 // 4)):
+        for w in names:
+            path, line, text = known[w]
+            if len(text) <= room:
+                room -= len(text)
+                out.append(f"--- {path}:{line} ({what})\n{text}\n")
+    return "\n".join(out)
+
+
+def write_run(name, repo, picks, choices, question, base, url):
+    """One run directory. picks: {label: (pull request number, commit, the commit before the change)}"""
     d = run_dir(name)
-    if os.path.exists(d): die(f"{d} exists; a changed question is a new run", 1)
-    os.makedirs(os.path.dirname(d), exist_ok=True)
     tmp = tempfile.mkdtemp(prefix=".new-", dir=os.path.dirname(d))
     try:
-        repo, tree, changes = os.path.join(tmp, "git"), os.path.join(tmp, "tree"), {}
-        subprocess.run(["git", "init", "-q", "--bare", repo], check=True)
-        start = f"refs/pull/{base[1:]}/head" if re.fullmatch(r"#[0-9]+", base) else f"refs/heads/{base}"
-        git(repo, "fetch", "-q", "--no-tags", url, f"+{start}:refs/heads/base",
-            *(f"+refs/pull/{n}/head:refs/heads/{label}" for label, n in prs.items()))
+        tree, changes = os.path.join(tmp, "tree"), {}
         os.makedirs(tree)
-        for label, n in prs.items():
-            sha, fork = git(repo, "rev-parse", label).strip(), git(repo, "merge-base", "base", label).strip()
+        for label, (n, sha, fork) in picks.items():
             changes[label] = {"pr": n, "sha": sha, "base": fork, "target": f"{'/'.join(url.rstrip('/').split('/')[-2:])}#{n}@{sha}"}
             diff = git(repo, "diff", "--no-color", "--no-ext-diff", fork, sha, text=False).decode("utf-8", "replace")
-            if not diff.strip(): die(f"#{n} has no change against {base}", 1)
+            if not diff.strip(): die(f"#{n} has no change at {sha[:12]} against {base}", 1)
             save(os.path.join(tree, f"{label}.diff"), diff)
-            wide = git(repo, "diff", "--no-color", "--no-ext-diff", "--function-context", fork, sha, text=False)
-            save(os.path.join(tmp, "wide", f"{label}.diff"), wide.decode("utf-8", "replace"))   # for a model that cannot read files
+            wide = git(repo, "diff", "--no-color", "--no-ext-diff", "--function-context", fork, sha, text=False).decode("utf-8", "replace")
             save(os.path.join(tree, f"{label}.log"), git(repo, "log", "--reverse", "--format=%s%n%n%b", f"{fork}..{sha}", text=False).decode("utf-8", "replace"))
             unpack(repo, sha, os.path.join(tree, label))
+            save(os.path.join(tmp, "wide", f"{label}.diff"), wide)   # these two are for a model that cannot read files
+            save(os.path.join(tmp, "wide", f"{label}.near"), neighbours(os.path.join(tree, label), wide))
         forks = {c["base"] for c in changes.values()}
         shared = forks.pop() if len(forks) == 1 else git(repo, "rev-parse", "base").strip()
         unpack(repo, shared, os.path.join(tree, "base"))
         # OpenCode lets a session read the whole git worktree around its directory. This makes the tree its own worktree.
         subprocess.run(["git", "init", "-q", tree], check=True)
-        shutil.rmtree(repo)
         size = sum(os.path.getsize(os.path.join(tree, f"{x}.diff")) for x in changes)
         save(os.path.join(tmp, "packet.json"), {"question": question, "choices": choices, "url": url, "base": shared, "changes": changes,
                                                 "embed": size <= EMBED_MAX, "order": {}})
@@ -196,13 +242,34 @@ def prepare(name, prs, choices, question, base="master", url=URL):
     return d
 
 
+def prepare(name, prs, choices, question, base="master", url=URL, each=False):
+    """Write the run directory. prs: {label: number}, choices: {key: meaning}. With each: one directory per commit of the
+    one pull request, <name>-01 and so on; returns their list."""
+    d = run_dir(name)
+    if os.path.exists(d) or each and os.path.exists(d + "-01"): die(f"{d} exists; a changed question is a new run", 1)
+    os.makedirs(os.path.dirname(d), exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".git-", dir=os.path.dirname(d)) as repo:
+        subprocess.run(["git", "init", "-q", "--bare", repo], check=True)
+        start = f"refs/pull/{base[1:]}/head" if re.fullmatch(r"#[0-9]+", base) else f"refs/heads/{base}"
+        git(repo, "fetch", "-q", "--no-tags", url, f"+{start}:refs/heads/base",
+            *(f"+refs/pull/{n}/head:refs/heads/{label}" for label, n in prs.items()))
+        picks = {x: (n, git(repo, "rev-parse", x).strip(), git(repo, "merge-base", "base", x).strip()) for x, n in prs.items()}
+        if not each: return write_run(name, repo, picks, choices, question, base, url)
+        (label, (n, sha, fork)), = picks.items()
+        shas = git(repo, "rev-list", "--reverse", "--no-merges", f"{fork}..{sha}").split()
+        if not shas: die(f"#{n} has no commit against {base}", 1)
+        return [write_run(f"{name}-{i:02d}", repo, {label: (n, x, git(repo, "rev-parse", x + "^").strip())}, choices, question, base, url)
+                for i, x in enumerate(shas, 1)]
+
+
 def prompt(name, reverse=False, direct=False):
     p = packet(name)
     labels, keys = list(p["changes"]), list(p["choices"])
     if reverse: labels.reverse(); keys.reverse()                   # a model may prefer what it reads first
     layout = ["The current directory holds:", "  base/    the source before the change"]
     if direct: layout = ["Below are the commit messages and the diff of each change, with the whole changed functions. base/ is the code before the",
-                         "change (the lines with - and without a mark), " + " and ".join(f"{x}/ is the code after change {x}" for x in labels) + "."]
+                         "change (the lines with - and without a mark), " + " and ".join(f"{x}/ is the code after change {x}" for x in labels) + ".",
+                         "After the diffs come the functions that the changed ones call, and their callers, as far as there is room."]
     for x in [] if direct else labels: layout.append(f"  {x}/, {x}.diff, {x}.log    change {x}: the source after it, its diff against base/, its commit messages")
     material = ""
     if p["embed"] or direct:
@@ -210,6 +277,9 @@ def prompt(name, reverse=False, direct=False):
             for ext, what in (("log", "commit messages"), ("diff", "diff")):
                 with open(os.path.join(run_dir(name), "wide" if direct and ext == "diff" else "tree", f"{x}.{ext}"), encoding="utf-8") as f:
                     material += f"\n===== {what} of change {x} ({x}.{ext}) =====\n{f.read().rstrip()}\n===== end of {x}.{ext} =====\n"
+        for x in labels if direct else []:
+            with open(os.path.join(run_dir(name), "wide", f"{x}.near"), encoding="utf-8") as f: near = f.read().rstrip()
+            if near: material += f"\n===== functions around change {x}, which it does not touch =====\n{near}\n===== end =====\n"
     else: material = "\nRead " + " and ".join(f"{x}.diff" for x in labels) + " to the end before you answer.\n"
     return PROMPT.format(layout="\n".join(layout), question=p["question"], every="each change" if len(labels) > 1 else "the change",
                          seen="\n".join(f"SEEN: {x} | <a new line from {x}.diff>" for x in labels), example=labels[0],
@@ -225,7 +295,8 @@ def squash(line):
 def own_lines(tree, labels):
     """{label: changed lines that prove the diff was read}: long enough, in no other change, and not in the old version of
     the changed files. A line such as "#if (NXT_HAVE_CLONE_NEWNS)" can be guessed. A change that only removes code has no
-    such line; then its removed lines count."""
+    such line; then its removed lines count. With one change a new line that the old file has elsewhere counts too: a fix of
+    a few lines may have no other, and there is no second change to mix it up with."""
     added, removed, old = {}, {}, set()
     for x in labels:
         with open(os.path.join(tree, f"{x}.diff"), encoding="utf-8") as f: lines = f.read().splitlines()
@@ -238,7 +309,7 @@ def own_lines(tree, labels):
     out = {}
     for x in labels:
         rest = set().union(*(added[y] | removed[y] for y in labels if y != x))
-        out[x] = added[x] - old - rest or removed[x] - rest
+        out[x] = added[x] - (old if len(labels) > 1 else set()) - rest or removed[x] - rest
     return out
 
 
@@ -391,15 +462,24 @@ def stream(model, text, timeout, raw):
     return "".join(out), None if finish == "stop" else f"the answer ended with {finish!r}", False, usage
 
 
-def ask_router(name, model, text, timeout):
-    """The same as ask(), without tools and without OpenCode."""
+START = {"lock": threading.Lock(), "last": 0.0}
+
+
+def ask_router(name, model, text, timeout, end=0):
+    """The same as ask(), without tools and without OpenCode. A refused or broken request is sent again: three times soon,
+    then every five minutes until the monotonic time end. Starts are STEP seconds apart, for the common limit per minute."""
     at = attempt(name, model)
     save(os.path.join(at, "prompt.txt"), text)
     facts = {"attempt": os.path.basename(at), "session": None, "tokens": None, "cost": 0, "refused_tools": 0}
     with open(os.path.join(at, "events.jsonl"), "wb") as raw:
-        for wait in (*WAITS, None):
+        for wait in itertools.chain(WAITS, itertools.repeat(300)):
+            with START["lock"]:
+                time.sleep(max(0, START["last"] + STEP - time.monotonic()))
+                START["last"] = time.monotonic()
             out, error, again, usage = stream(model, text, timeout, raw)
-            if not error or not again or wait is None: break
+            if any((m := KEY_LINE.match(x)) and m.group(1) == "CHANGE" for x in out.splitlines()): break   # the last label
+            late = time.monotonic() + wait > end
+            if not error or not again and (late or not error.startswith("request failed")) or late and wait == 300: break
             time.sleep(wait)
     facts.update(cost=usage.get("cost") or 0, tokens={"in": usage.get("prompt_tokens"), "out": usage.get("completion_tokens"),
                                                       "cache_read": (usage.get("prompt_tokens_details") or {}).get("cached_tokens")})
@@ -493,31 +573,43 @@ def finish(name, model, harness, answer, extra):
 
 
 def cmd_run(a):
-    p, d = packet(a.run), run_dir(a.run)
     if len({slug(m) for m in a.model}) != len(a.model): die("the same model twice; one vote per model")
     paid = [m for m in a.model if not FREE.fullmatch(m)]
     if paid and not a.allow_paid: die(f"not a free model of OpenCode or OpenRouter: {', '.join(paid)}; --allow-paid if the maintainer agreed to the cost", 1)
     todo = []
-    for m in a.model:
-        old = load(vote_path(a.run, m), {})
-        was = (old.get("quorum") or {}).get("status")
-        if was == "vote" or was == "void" and not a.retry_void: print(f"{m}: {was} already, not asked again")
-        else: todo.append(m)
-        p["order"].setdefault(m, len(p["order"]) % 2)
-    save(os.path.join(d, "packet.json"), p)
+    for name in a.run:
+        p = packet(name)
+        for m in a.model:
+            was = (load(vote_path(name, m), {}).get("quorum") or {}).get("status")
+            if was == "vote" or was == "void" and not a.retry_void: print(f"{name} {m}: {was} already, not asked again")
+            else: todo.append((name, m))
+            p["order"].setdefault(m, len(p["order"]) % 2)
+        save(os.path.join(run_dir(name), "packet.json"), p)
     if todo:
-        version = harness_version() if any(not m.startswith("openrouter/") for m in todo) else None
+        version = harness_version() if any(not m.startswith("openrouter/") for _, m in todo) else None
+        end = time.monotonic() + 60 * a.wait
 
-        def one(model):
+        clients = threading.Semaphore(a.jobs)                      # an OpenCode process needs memory, a request does not
+
+        def one(job):
+            name, model = job
             direct = model.startswith("openrouter/")
-            text, error, facts = (ask_router if direct else ask)(a.run, model, prompt(a.run, bool(p["order"][model]), direct), a.timeout)
-            answer = parse(text, p["choices"])
-            if error: facts.update(status="unavailable", reason=error)
-            status, reason = finish(a.run, model, None if direct else version, answer, facts)
-            print(f"{model}: {status}{' (' + reason + ')' if reason else ''}", flush=True)
-            if facts["cost"]: print(f"{model}: cost ${facts['cost']:.4f}", flush=True)
-        with concurrent.futures.ThreadPoolExecutor(a.jobs) as pool: list(pool.map(one, todo))
-    return cmd_report(a)
+            text = prompt(name, bool(packet(name)["order"][model]), direct)
+            if direct: text, error, facts = ask_router(name, model, text, a.timeout, end)
+            else:
+                with clients: text, error, facts = ask(name, model, text, a.timeout)
+            answer = parse(text, packet(name)["choices"])
+            # A connection can break behind the last word. CHANGE is the last label, so with it the answer is whole.
+            if error and answer["choice"] and answer["change"]: facts["broken"] = error
+            elif error: facts.update(status="unavailable", reason=error)
+            status, reason = finish(name, model, None if direct else version, answer, facts)
+            print(f"{name} {model}: {status}{' (' + reason + ')' if reason else ''}", flush=True)
+            if facts["cost"]: print(f"{name} {model}: cost ${facts['cost']:.4f}", flush=True)
+
+        def line(model):                                           # each model has its own --jobs, so a refused one holds up no other
+            with concurrent.futures.ThreadPoolExecutor(a.jobs) as pool: list(pool.map(one, [j for j in todo if j[1] == model]))
+        with concurrent.futures.ThreadPoolExecutor(len(a.model)) as pool: list(pool.map(line, dict.fromkeys(m for _, m in todo)))
+    return max([cmd_report(argparse.Namespace(run=name, min_votes=a.min_votes)) for name in a.run])
 
 
 def cmd_add(a):
@@ -657,8 +749,10 @@ def cmd_prepare(a):
             with open(question[1:], encoding="utf-8") as f: question = f.read()
         except OSError as x: die(f"{question[1:]}: {x.strerror}")
     if not question.strip(): die("the question is empty")
-    d = prepare(a.run, prs, choices, question.strip(), a.base, a.url)
-    print(f"{d}\nRead {os.path.join(d, 'prompt.txt')} before the first vote: it goes to services that may keep it.")
+    if a.each_commit and len(prs) > 1: die("--each-commit takes one pull request")
+    made = prepare(a.run, prs, choices, question.strip(), a.base, a.url, a.each_commit)
+    for d in made if a.each_commit else [made]: print(d)
+    print("Read prompt.txt in there before the first vote: it goes to services that may keep it.")
     return 0
 
 
@@ -668,9 +762,10 @@ def main(argv=None):
     c = sub.add_parser("prepare"); c.set_defaults(fn=cmd_prepare)
     c.add_argument("run"); c.add_argument("--pr", action="append", required=True); c.add_argument("--choice", action="append", required=True)
     c.add_argument("-q", "--question", required=True); c.add_argument("--base", default="master"); c.add_argument("--url", default=URL)
+    c.add_argument("--each-commit", action="store_true")
     c = sub.add_parser("prompt"); c.set_defaults(fn=lambda a: print(prompt(a.run), end="") or 0); c.add_argument("run")
     c = sub.add_parser("run"); c.set_defaults(fn=cmd_run)
-    c.add_argument("run"); c.add_argument("-m", "--model", action="append", required=True); c.add_argument("--jobs", type=int, default=1)
+    c.add_argument("run", nargs="+"); c.add_argument("--wait", type=int, default=0); c.add_argument("-m", "--model", action="append", required=True); c.add_argument("--jobs", type=int, default=1)
     c.add_argument("--timeout", type=int, default=2700); c.add_argument("--retry-void", action="store_true")
     c.add_argument("--allow-paid", action="store_true"); c.add_argument("--min-votes", type=int, default=3)
     c = sub.add_parser("add"); c.set_defaults(fn=cmd_add); c.add_argument("run"); c.add_argument("file")

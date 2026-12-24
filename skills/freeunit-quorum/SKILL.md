@@ -25,7 +25,7 @@ There are three ways to a model, and one run can mix them:
 |---|---|---|---|
 | `opencode/<id>-free` | the OpenCode client | the whole source, which it reads itself | OpenCode 2 (checked with 2.6.7; npm package `@opencode/cli`), on `PATH` or named in `OPENCODE` |
 | `opencode+openrouter/<vendor>/<id>:free` | the OpenCode client with a model of OpenRouter | the whole source, which it reads itself | both: OpenCode 2 and the OpenRouter key |
-| `openrouter/<vendor>/<id>:free` | one API request | the diffs with the whole changed functions, nothing else | an OpenRouter key in `OPENROUTER_API_KEY` |
+| `openrouter/<vendor>/<id>:free` | one API request | the diffs with the whole changed functions, their callers and the functions that they call (up to 120,000 characters) | an OpenRouter key in `OPENROUTER_API_KEY` |
 
 `tools/model-quorum --help` has every option.
 
@@ -44,6 +44,19 @@ tools/model-quorum prompt rootfs | less
 For a review of one change: `--pr 1131 --choice MERGE="..." --choice FIX="..."`.
 For a pull request on top of another one, add `--base "#1152"` with the number of
 the lower one; without it the diff has both.
+
+A pull request with several independent fixes goes one commit at a time:
+
+```bash
+tools/model-quorum prepare fixes --pr 1187 --each-commit --choice MERGE="..." --choice FIX="..." -q "..."
+```
+
+It makes the runs `fixes-01`, `fixes-02` and so on. In December 2026 a model that read nine
+fixes at once approved them in one sentence. Asked per commit, models named exact paths.
+
+The callers and called functions come into the prompt by themselves. The function that
+*ends* an object which the change only uses is neither, and macros are not there at all.
+So read a finding that says "not shown" with that code next to it.
 
 **2. Read the prompt.** It is the last moment to take something out. Do not
 write there what the project cares about most, such as "security first": it
@@ -68,8 +81,9 @@ tools/model-quorum run rootfs --jobs 2 --timeout 1800 \
 
 Each model gets its own process, session and empty home, and sees no other
 answer. A run takes minutes to most of an hour. Use `--jobs` only when the
-machine has the memory. Run the same command again later for the models that
-were refused; those that answered are skipped.
+machine has the memory. `run` takes several runs at once, and `--wait 60` comes back
+for an hour to an OpenRouter model that refuses. Run the same command again later
+for the models that were refused; those that answered are skipped.
 
 **4. Check every finding and every main reason against the code.** This is your
 part, and most of the work. It comes before the count: the report shows no
@@ -95,7 +109,7 @@ below: `tools/model-quorum add rootfs dsh.json`.
 
 | Result | When | Counts as |
 |---|---|---|
-| vote | one clear choice, and from each diff a quoted new line that neither the base nor another diff has | one opinion |
+| vote | one clear choice, and from each diff a quoted new line that no other diff has, and with several changes not the base either | one opinion |
 | void | no verdict, two verdicts, a choice that does not exist, or no such quote | nothing |
 | unavailable | refused by the provider, cut by the timeout, or failed | nothing; ask again later |
 
