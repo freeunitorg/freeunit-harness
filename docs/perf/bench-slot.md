@@ -48,6 +48,7 @@ Measured in a 4-core x86-64 container on 2026-12-24, module `wasm-wasi-component
 |---|---|
 | no cache | 217 s |
 | sccache 0.23.0, same commit and same path | 28 s |
+| sccache 0.23.0, same commit, another path | 218 s, no hits |
 | sccache 0.7.7, the package of Ubuntu 24.04 | 209 s, it caches nothing |
 
 The old version refuses every crate that is built with `--remap-path-prefix`, and FreeUnit builds all of them so. The
