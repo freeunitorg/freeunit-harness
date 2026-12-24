@@ -53,6 +53,22 @@ the same result gives the same number on any computer. Put two files side by sid
 The number shows that two results are equal. It does not prove who did the work:
 anyone can copy a file. That is why a result counts only when another person repeats it.
 
+## Send your result
+
+You need an account on GitHub. Put your name there in place of `YOUR-NAME`:
+
+```sh
+./job send results/FILE.json --as YOUR-NAME
+```
+
+The command sends nothing. It shows what everybody will see, and prints a link. The link
+opens GitHub with your file filled in. Choose "Commit changes", then "Propose changes",
+then "Create pull request". GitHub makes a copy of the repository in your account for this.
+It also puts your name and email into the change, as always;
+[hide the email](https://github.com/settings/emails) first if you want.
+A program checks the file, and a person accepts it, which can take a few days. When two people have
+sent the same result, it is confirmed.
+
 If the command says that this is NOT the result we published, run the job once more. If it
 stays so, [tell us](https://github.com/freeunitorg/freeunit-harness/issues) and attach the file.
 
@@ -66,7 +82,7 @@ stays so, [tell us](https://github.com/freeunitorg/freeunit-harness/issues) and 
 - A job has a limit of time and memory. By default it takes half of the processor
   threads; `--threads 1` takes less.
 - `Ctrl+C` stops it.
-- Nothing is sent. The result file holds the system, the processor type and the
+- Nothing is sent by the command. The result file holds the system, the processor type and the
   time, and no name.
 
 To remove everything, delete the folders `cache` and `results`. The Java image of

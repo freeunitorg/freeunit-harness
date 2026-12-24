@@ -1,0 +1,40 @@
+# Checks the results that players send, see tools/forge-check.py on main.
+# This file works on the branch forge; main keeps its source in quests/forge.
+# The script comes from main. The commit of the player is fetched into a bare
+# repository and read as data: it is never checked out and never run. A pull
+# request can change this file too, and then its green check means nothing. So
+# whoever accepts a result looks that the pull request holds one result only.
+name: forge
+
+on:
+  pull_request:
+    branches: [forge]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: forge-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  result:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Check the result
+        env:
+          REPO: ${{ github.server_url }}/${{ github.repository }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          NUMBER: ${{ github.event.pull_request.number }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+        run: |
+          forge=$(mktemp -d)
+          git init -q --bare "$forge"
+          git -C "$forge" fetch -q --no-tags "$REPO" \
+            refs/heads/forge:refs/heads/forge "refs/pull/$NUMBER/head"
+          python3 tools/forge-check.py pull "$forge" --base forge --head "$HEAD" --author "$AUTHOR"

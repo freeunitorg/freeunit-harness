@@ -1,5 +1,6 @@
 {
   "format": "fu-jobs/1",
+  "results": {"repo": "freeunitorg/freeunit-harness", "branch": "forge"},
   "jobs": [
     {
       "id": "request-round-trip",
