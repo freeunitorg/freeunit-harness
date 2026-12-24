@@ -9,6 +9,8 @@ Usage:
         --threads N           processor threads to use (default: half of them)
         --yes                 do not ask
   ./job compare A B           compare the results of two people
+  ./job send FILE --as LOGIN  print a link that puts your result on GitHub; you
+                              look at it there and send it yourself
 
 A job names an exact commit, the checksums of its files and its limits
 (jobs.json). The result is a small file in results/. Nothing is sent anywhere.
@@ -29,11 +31,14 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.parse
 import urllib.request
 
 HERE = pathlib.Path(__file__).resolve().parent
 CITY = 'https://freeunit.andypost.dev/town/'
 COMMAND = 'py job' if os.name == 'nt' else './job'
+KEYS = {'format', 'job', 'commit', 'files', 'tool', 'result', 'machine', 'number'}
+LOGIN = re.compile(r'[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}')
 # Exit codes of TLC: 0 no error; 11 deadlock, 12 safety, 13 liveness.
 TLC_VERDICT = {0: 'holds', 11: 'broken', 12: 'broken', 13: 'broken'}
 
@@ -251,7 +256,7 @@ def run(listing, args):
                     'with': way, 'threads': threads, 'seconds': seconds},
     }
     record['number'] = number(record)
-    target.write_text(json.dumps(record, indent=2) + '\n', encoding='utf-8')
+    target.write_text(as_text(record), encoding='utf-8')
     return report(record, job['published'], target)
 
 
@@ -271,10 +276,14 @@ def report(record, published, target):
     return 1
 
 
+def as_text(record):
+    return json.dumps(record, indent=2) + '\n'
+
+
 def read_record(path):
     try:
         record = json.loads(pathlib.Path(path).read_text(encoding='utf-8'))
-        if record['format'] != 'fu-result/1':
+        if record['format'] != 'fu-result/1' or set(record) != KEYS:
             raise Stop(f'{path}: not a result of this command')
         if number(record) != record['number']:
             raise Stop(f'{path}: the check number does not fit the content')
@@ -294,6 +303,28 @@ def compare(args):
         return 0
     print(f"Different results:\n  {args.a}: {one['result']}\n  {args.b}: {two['result']}")
     return 1
+
+
+def send(listing, args):
+    """Print the link; the person opens it and decides. Nothing is sent from here."""
+    place = listing.get('results')
+    if not place:
+        raise Stop('There is no place for results yet. Keep the file, and compare it with a friend.')
+    if not LOGIN.fullmatch(args.login):
+        raise Stop(f'"{args.login}" is not a GitHub name.')
+    record = read_record(args.file)
+    if record['job'] not in [job['id'] for job in listing['jobs']]:
+        raise Stop(f"{args.file}: the job \"{record['job']}\" is not in the list.")
+    text = as_text(record)
+    name = f"results/{record['job']}/{args.login.lower()}.json"
+    link = (f"https://github.com/{place['repo']}/new/{place['branch']}?"
+            + urllib.parse.urlencode({'filename': name, 'value': text}))
+    print(f'This is the file that everybody will see:\n\n{text}\n'
+          'With it they see your GitHub name, and the name and the email that GitHub puts into '
+          'your commits.\nYou can hide the email: https://github.com/settings/emails\n\n'
+          'Open this link and sign in. Look at the file, then choose "Commit changes", "Propose '
+          f'changes" and "Create pull request":\n\n{link}')
+    return 0
 
 
 def positive(text):
@@ -316,6 +347,10 @@ def main(argv=None):
     pair = commands.add_parser('compare', help='compare two results')
     pair.add_argument('a')
     pair.add_argument('b')
+    out = commands.add_parser('send', help='print a link to send a result')
+    out.add_argument('file')
+    out.add_argument('--as', dest='login', required=True, metavar='LOGIN',
+                     help='your name on GitHub')
     args = parser.parse_args(argv)
     listing = json.loads((HERE / 'jobs.json').read_text(encoding='utf-8'))
     # A closed terminal or a kill must stop the job too, not only Ctrl+C.
@@ -327,6 +362,8 @@ def main(argv=None):
             return run(listing, args)
         if args.command == 'compare':
             return compare(args)
+        if args.command == 'send':
+            return send(listing, args)
         show(listing, look())
         return 0
     except Stop as stop:

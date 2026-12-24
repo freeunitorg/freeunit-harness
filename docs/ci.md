@@ -12,6 +12,17 @@ A second workflow, `.github/workflows/your-machine.yml`, runs the job of
 [quests/your-machine](../quests/your-machine/README.md) on Linux, macOS and Windows.
 It starts on a pull request that changes that quest, and once a week.
 
+The results that players send go to a branch of their own, `forge`. Its two files, a page and
+the workflow that checks a result with `tools/forge-check.py`, are kept in `quests/forge`.
+The branch is made from them once, by a maintainer, after they are on `main` (right after the
+merge of the change that adds them; until the branch exists, the link of `./job send` leads
+nowhere):
+
+```sh
+git fetch origin main &&
+git push origin "$(git commit-tree origin/main:quests/forge -m 'forge: results of players')":refs/heads/forge
+```
+
 ## Jobs
 
 | Job | Command | What fails it |
