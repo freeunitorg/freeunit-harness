@@ -56,7 +56,8 @@ def refusal(line, signers, now):                                  # why take doe
                            input=line[:sig.start()] + "}", capture_output=True, text=True)
     if r.returncode: return f"the signature is not from {p['sender']}"
     if p["ts"] > (now + datetime.timedelta(minutes=10)).strftime("%Y-%m-%dT%H:%M:%SZ"): return "written in the future"
-    box = tail_of(line).get("box")
+    tail = tail_of(line); box = tail.get("box")
+    if "x-fu-signal" in tail and not box and p["sender"].split("@")[0] != "watcher": return "a machine speaks only for itself"
     if box and box != p["sender"].split("@")[0]: return f"{p['sender']} speaks for another machine: {box}"
     return ""
 

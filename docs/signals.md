@@ -14,7 +14,7 @@ keys below in its json tail.
 | `pr`, `issue`, `box`, `x-fu-release` | what it is about; `box` is a role, never a host name |
 | `sha` | the head it is true for; on another head it says nothing |
 | `x-fu-by` | the reviewer |
-| `x-fu-comment` | the id of the comment that holds the review |
+| `x-fu-comment`, `x-fu-at` | the id and the time of the comment that holds the review |
 | `x-fu-budget` | the name of a spending limit |
 | `x-fu-job` | the job of `tools/bench_slot.py` |
 
@@ -26,6 +26,7 @@ keys below in its json tail.
   of now. Any other review of the head becomes `review-new`, for an agent.
 - **Unknown is not green.** Runs that wait or were made less than three minutes ago give no signal. A cancelled run gives
   `ci-stuck`. When GitHub does not answer, the round writes nothing.
+- **An unread review is not a clean one.** As long as one review of the head is `review-new`, there is no `ready`.
 - **A signal is no permission.** `ready` says that the checks are done. The one who merges reads the pull request again.
 - No title, comment or login goes into the log: strangers write those, and agents read the log.
 
@@ -93,7 +94,7 @@ restrict,command="INBOX_SIGNERS=/etc/fu-bus/signers INBOX_LOG=/var/lib/fu-bus/bu
 ```
 
 `take` refuses a line without a signature, with the signature of another sender, about another machine than the
-sender's, or from the future. The signature covers the whole line. It proves which key wrote it, not that it is true.
+sender's, about a pull request from anyone but `watcher`, or from the future. The signature covers the whole line. It proves which key wrote it, not that it is true.
 
 `tools/relay` (pull request 40) stays for work between people and agents on public issues. The state of machines does not go there.
 
