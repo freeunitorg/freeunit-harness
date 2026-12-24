@@ -80,6 +80,9 @@ class PullRequests(Bus):
         self.ci("success")
         self.assertEqual(self.round(), ["ci-green"])             # the review was of the old head
 
+    def test_a_cancelled_run_next_to_a_finished_one(self):
+        self.ci("success"); self.ci("cancelled", number=2); self.assertIn("ci-green", self.round())
+
     def test_ci(self):
         self.ci("success", at="2026-12-24T11:59:00Z"); self.assertEqual(self.round(), ["opened"])   # more runs may appear
         self.runs = []; self.ci("success"); self.ci(None, "queued", workflow=2); self.assertEqual(self.round(), [])

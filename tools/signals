@@ -127,11 +127,12 @@ class Round:
 # ---- pull requests ----
 def ci(repo, sha):
     """('ci-green' | 'ci-red' | 'ci-stuck' | None, number of workflows, minutes since the first run of this head).
-    The newest run of a workflow counts."""
-    new = {}
+    The newest run of a workflow counts. A cancelled run counts only when the workflow has no other run of this head:
+    two labels at once start two runs, and the one that is cancelled can have the higher number."""
+    new, rank = {}, lambda r: (r["conclusion"] != "cancelled", r["run_number"])
     for r in pages(f"repos/{repo}/actions/runs?head_sha={sha}", "workflow_runs"):
         k = (r["workflow_id"], r["event"])
-        if k not in new or r["run_number"] > new[k]["run_number"]: new[k] = r
+        if k not in new or rank(r) > rank(new[k]): new[k] = r
     runs = [r for r in new.values() if r["conclusion"] != "skipped"]
     if not runs or max(when(r["created_at"]) for r in runs) > now() - datetime.timedelta(seconds=SETTLE): return None, 0, 0
     age = (now() - min(when(r["created_at"]) for r in runs)).total_seconds() / 60
