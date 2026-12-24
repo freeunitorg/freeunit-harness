@@ -12,7 +12,7 @@ machine must be the system that the rented one will have: the same distribution,
 release and architecture. The plan full reads the names base and head (the A/B)
 and, when they are there, h2base and h2 (a tree with --h2).
 
-run copies the bundle to HOST (an ssh target, root), starts the session, follows
+run copies the bundle to HOST (an ssh target, root or a user with sudo), starts the session, follows
 its log, brings the results back and checks them. A lost connection does not end
 the session; the same command again goes on with it. It never creates or deletes a
 machine: the last line reminds you to delete it.
@@ -154,11 +154,18 @@ def cmd_run(a):
     ssh = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=20", a.host]
 
     def far(script, **kw):
-        return sp.run([*ssh, script], stdout=sp.PIPE, **kw)
+        kw.setdefault("stdout", sp.PIPE)
+        return sp.run([*ssh, sudo + "sh -c " + shlex.quote(script)], **kw)
 
-    r = far(f"cat {FAR}/bundle.sha 2>/dev/null; true")
+    sudo = ""
+    r = far("id -u")
     if r.returncode:
         sys.exit("cannot reach " + a.host)
+    if r.stdout.strip() != b"0":  # cloud images log in as a user of their own
+        sudo = "sudo -n "
+        if far("true").returncode:
+            sys.exit(f"{a.host} is neither root nor a user with sudo without a password")
+    r = far(f"cat {FAR}/bundle.sha 2>/dev/null; true")
     want = sha256(a.bundle)
     if r.stdout.decode().strip() != want:
         if r.stdout.strip():
@@ -196,7 +203,7 @@ def cmd_run(a):
     os.makedirs(a.results, exist_ok=True)
     name = os.path.join(a.results, "away-%s.tar.gz" % time.strftime("%Y%m%dT%H%M%S"))
     with open(name, "wb") as f:
-        sp.run([*ssh, f"cat {FAR}/results.tar.gz"], stdout=f, check=True)
+        far(f"cat {FAR}/results.tar.gz", stdout=f, check=True)
     if sha256(name) != far(f"sha256sum < {FAR}/results.tar.gz").stdout.decode().split()[0]:
         sys.exit(f"{name} is damaged; the results are still on the machine, do not delete it yet")
     say(f"results: {name}, checked")
