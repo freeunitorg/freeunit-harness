@@ -64,8 +64,16 @@ in another.
 | `ready`, `budget-out` | the maintainer | the merge; `tools/signals budget <name> ok` |
 
 `review-wanted` comes only with `--ask REVIEWER`, once per head: CI is green, no conflict, no draft, no known blocker, no
-hold, and that reviewer has not reviewed this head. That is the moment for a review that costs money. A new head, a red CI
-or a conflict takes it back. Whoever takes a line reads the pull request again before spending.
+hold, an hour without a push, and that reviewer has not reviewed this head. It comes at most three times for one pull
+request, and for the pull request of a stranger only with the label `claude-review`. That is the moment for a review that
+costs money. A new head, a red CI or a conflict takes it back. Whoever takes a line reads the pull request again before
+spending, and takes it for as long as the answer can need (`--ttl 1500` for a batch of a day).
+
+When the review cannot be shown, `tools/inbox ack <id> "no public result"` closes the line. A security finding goes to the
+maintainer in private: no comment, no verdict and no word of it on the bus.
+
+A receiver of web hooks needs no token and no right to start programs. It checks the signature, notes the number of the pull
+request, and a round with a read-only token takes the noted numbers: `--only 1207,1188`.
 
 ## Several machines
 

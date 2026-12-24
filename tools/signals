@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """signals -- plain rules in place of a model: turn the state of pull requests and machines into fixed lines on the bus.
 
-  signals pr <owner/repo> <milestone> [--only N] [--candidate N] [--gate REVIEWER] [--ask REVIEWER] [--facts FILE] [--from TIME]
+  signals pr <owner/repo> <milestone> [--only N,N] [--candidate N] [--gate REVIEWER] [--ask REVIEWER] [--facts FILE] [--from TIME]
                                         one round over the pull requests of a milestone; writes and prints what changed
   signals box <role> [--root DIR]       one round over this machine: lock, disk and last job of tools/bench_slot.py
   signals budget <name> <out|ok>        a spending limit is reached, or there is money again
@@ -15,10 +15,12 @@ Every signal is a line of tools/inbox. The names, their texts and who answers ar
 written once, when the state of its topic changes: the log itself is the memory, there is no other state file.
 Nothing is written on GitHub. No title, no comment text and no login goes into the log. Page: docs/signals.md.
 
-  --only N        look at this one item, for example after a web hook told of it; nothing when it is not in the milestone
+  --only N[,N]    look at these items only, for example after a web hook told of them; one outside the milestone is skipped
   --candidate N   the pull request that carries the release; it does not count as an open item
   --gate NAME     the reviewer whose clean review of the head "ready" needs, for example DeepSeek (default: any)
-  --ask NAME      a reviewer whose review of the last head is wanted when all else is done (review-wanted); can be repeated
+  --ask NAME      a reviewer whose review of the last head is wanted when all else is done (review-wanted); can be repeated.
+                  At most ASK_MAX times for one pull request, ASK_REST minutes after its last push, and for a stranger's pull
+                  request only with the label ASK_LABEL
   --facts FILE    what GitHub does not show: {"yes": {"N": ...}, "hold": {"N": ...}, "nodsh": {"N": ...}}
                   yes: the maintainer approved the merge; hold: never ready; nodsh: needs no review by the gate
   --from TIME     first round only: also tell the merges since that time (default: none)
@@ -35,6 +37,7 @@ with open(os.path.join(HERE, "signals.json"), encoding="utf-8") as f: NAMES = js
 GH = os.environ.get("SIGNALS_GH", "gh").split()
 KEY = "x-fu-signal"
 SETTLE = 180                                  # seconds after the newest CI run was made: more runs may still appear
+ASK_MAX, ASK_REST, ASK_LABEL = 3, 60, "claude-review"
 TRUSTED = ("OWNER", "MEMBER", "COLLABORATOR")
 REVIEWERS = ("DeepSeek", "Fable", "Codex", "Gemini", "Opus", "Sonnet", "Haiku")
 # "review of `5790cf36`", "at the current head 5790cf36", "Head SHA reviewed: 5790cf36..."
@@ -92,7 +95,9 @@ def last(signals):
 
 class Round:
     """Collects the signals of one round. Nothing is written before the whole round has been read."""
-    def __init__(self): self.held, self.new = last(log()), []
+    def __init__(self):
+        old = log(); self.held, self.new = last(old), []
+        self.asked = [(s["pr"], s["x-fu-by"]) for s in old if s[KEY] == "review-wanted"]
 
     def tell(self, name, tail, who=None, same=("sha",)):
         """Tell the signal unless it is what the topic says already. same: the keys that must be equal for that."""
@@ -109,17 +114,19 @@ class Round:
 
 # ---- pull requests ----
 def ci(repo, sha):
-    """('ci-green' | 'ci-red' | 'ci-stuck' | None, number of workflows). The newest run of a workflow counts."""
+    """('ci-green' | 'ci-red' | 'ci-stuck' | None, number of workflows, minutes since the first run of this head).
+    The newest run of a workflow counts."""
     new = {}
     for r in pages(f"repos/{repo}/actions/runs?head_sha={sha}", "workflow_runs"):
         k = (r["workflow_id"], r["event"])
         if k not in new or r["run_number"] > new[k]["run_number"]: new[k] = r
     runs = [r for r in new.values() if r["conclusion"] != "skipped"]
-    if not runs or max(when(r["created_at"]) for r in runs) > now() - datetime.timedelta(seconds=SETTLE): return None, 0
-    if any(r["conclusion"] in ("failure", "timed_out", "startup_failure") for r in runs): return "ci-red", len(runs)
-    if any(r["status"] != "completed" and r["conclusion"] != "action_required" for r in runs): return None, 0
-    if all(r["conclusion"] in ("success", "neutral") for r in runs): return "ci-green", len(runs)
-    return "ci-stuck", len(runs)                         # cancelled, or it waits for an approval: nobody continues it
+    if not runs or max(when(r["created_at"]) for r in runs) > now() - datetime.timedelta(seconds=SETTLE): return None, 0, 0
+    age = (now() - min(when(r["created_at"]) for r in runs)).total_seconds() / 60
+    if any(r["conclusion"] in ("failure", "timed_out", "startup_failure") for r in runs): return "ci-red", len(runs), age
+    if any(r["status"] != "completed" and r["conclusion"] != "action_required" for r in runs): return None, 0, 0
+    if all(r["conclusion"] in ("success", "neutral") for r in runs): return "ci-green", len(runs), age
+    return "ci-stuck", len(runs), age                         # cancelled, or it waits for an approval: nobody continues it
 
 def names(text): return {n: m.start() for n in REVIEWERS if (m := re.search(rf"\b{n}\b", text))}
 
@@ -156,8 +163,8 @@ def cmd_pr(a):
         if not stone: die(f"no milestone {a.milestone}")
         known = {k[0] for k, s in r.held.items() if k[1] == "life" and s[KEY] == "opened"}
         if a.only:
-            i = gh(f"repos/{a.repo}/issues/{a.only}"); known &= {a.only}
-            items = {a.only: i} if (i["milestone"] or {}).get("number") == stone["number"] else {}
+            known &= a.only; items = {n: gh(f"repos/{a.repo}/issues/{n}") for n in sorted(a.only)}
+            items = {n: i for n, i in items.items() if (i["milestone"] or {}).get("number") == stone["number"]}
         else: items = {i["number"]: i for i in pages(f"repos/{a.repo}/issues?milestone={stone['number']}&state=all")}
         first = not any(k[1] == "life" for k in r.held)
         for n in known - set(items): items[n] = dict(gh(f"repos/{a.repo}/issues/{n}"), left=True)
@@ -186,7 +193,7 @@ def tell_pr(r, a, n, p, item, fact):
     head = r.held.get((n, "head", "")) or life
     if head and head["sha"] != sha:
         r.tell("pushed", me)
-    name, runs = p["ci"]
+    name, runs, age = p["ci"]
     if name: r.tell(name, {**me, "x-fu-n": runs})
     verdicts = {}
     for by, (verdict, comment) in sorted(p["reviews"].items()):
@@ -198,8 +205,9 @@ def tell_pr(r, a, n, p, item, fact):
     if n == a.candidate or p["mergeable"] is None: return
     gate = [v for by, v in verdicts.items() if by == a.gate or not a.gate]
     done = name == "ci-green" and p["mergeable"] and not p["draft"] and "review-blocker" not in verdicts.values() and not fact("hold", n)
-    for by in a.ask if done else ():
-        if by not in verdicts: r.tell("review-wanted", {**me, "x-fu-by": by})
+    known = p["author_association"] in TRUSTED or ASK_LABEL in [l["name"] for l in p["labels"]]
+    for by in a.ask if done and known and age >= ASK_REST else ():
+        if by not in verdicts and r.asked.count((n, by)) < ASK_MAX: r.tell("review-wanted", {**me, "x-fu-by": by})
     ok = done and ("review-clean" in gate or fact("nodsh", n))
     if ok: r.tell("ready", me, who="agent" if fact("yes", n) else None, same=("sha", "x-fu-who"))
     elif r.held.get((n, "ready", ""), {}).get(KEY) == "ready": r.tell("not-ready", me, same=())
@@ -300,7 +308,7 @@ def main():
     p = argparse.ArgumentParser(prog="signals", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
     c = sub.add_parser("pr"); c.set_defaults(run=cmd_pr); c.add_argument("repo"); c.add_argument("milestone")
-    c.add_argument("--candidate", type=int); c.add_argument("--gate"); c.add_argument("--ask", action="append", default=[], choices=REVIEWERS); c.add_argument("--only", type=int); c.add_argument("--facts"); c.add_argument("--from", dest="since")
+    c.add_argument("--candidate", type=int); c.add_argument("--gate"); c.add_argument("--ask", action="append", default=[], choices=REVIEWERS); c.add_argument("--only", type=lambda s: {int(n) for n in s.split(",")}); c.add_argument("--facts"); c.add_argument("--from", dest="since")
     c = sub.add_parser("box"); c.set_defaults(run=cmd_box); c.add_argument("role"); c.add_argument("--root")
     c = sub.add_parser("budget"); c.set_defaults(run=cmd_budget); c.add_argument("name"); c.add_argument("state", choices=("out", "ok"))
     for name, run in ("todo", cmd_todo), ("next", cmd_next):
