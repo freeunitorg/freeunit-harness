@@ -44,7 +44,7 @@ class PullRequests(Bus):
     def ci(self, conclusion, status="completed", number=1, workflow=1, at="2026-12-24T10:00:00Z"):
         self.runs.append(dict(workflow_id=workflow, event="pull_request", run_number=number, status=status, conclusion=conclusion, created_at=at))
 
-    def review(self, body, who="MEMBER"): self.comments.append(dict(id=len(self.comments) + 1, body=body, author_association=who))
+    def review(self, body, who="MEMBER"): self.comments.append(dict(id=len(self.comments) + 1, updated_at="2026-12-24T10:30:00Z", body=body, author_association=who))
 
     def next(self, *args, **env):
         r = self.run_tool("signals", "next", "agent", *args, **env); self.assertEqual(r.returncode, 0, r.stderr); return r.stdout
@@ -96,7 +96,8 @@ class PullRequests(Bus):
         self.assertEqual(self.round(), ["opened", "ci-green"])
         self.review(f"Review by Claude Fable 5.2 of {A[:8]}. No blocker."); self.assertEqual(self.round(), ["review-new"])
         self.review(f"DeepSeek review of {A[:8]}\n**Blockers:** 1"); self.assertEqual(self.round(), ["review-blocker"])
-        self.review(f"DeepSeek review of {A[:8]}\nBlockers: 0"); self.assertEqual(self.round(), ["review-clean", "ready"])
+        self.review(f"DeepSeek review of {A[:8]}\nBlockers: 0"); self.assertEqual(self.round(), ["review-clean"])
+        self.comments[2]["body"] += "\nBlockers: 0"; self.assertEqual(self.round(), ["review-clean", "ready"])   # Fable's was still unread
 
     def test_conflict_draft_hold_and_the_maintainers_yes(self):
         self.ci("success"); self.review(f"DeepSeek review of {A[:8]}\nBlockers: 0"); self.pr.update(mergeable=False)
@@ -126,6 +127,11 @@ class PullRequests(Bus):
         self.assertEqual(self.run_tool("signals", "read", line.split()[3], "clean").returncode, 0)
         self.assertEqual(self.round(), ["ready"])                # not review-new again: it is the same comment
         self.assertEqual(self.round(), [])
+        self.comments[0]["updated_at"] = "2026-12-24T10:40:00Z"                 # an edited comment must be read again
+        self.assertEqual(self.round(), ["review-new", "not-ready"])
+        self.comments[0]["body"] += "\nBlockers: 0"; self.assertEqual(self.round(), ["review-clean", "ready"])
+        self.review(f"Claude Fable 5.2 review of {A[:8]}. See below."); self.assertEqual(self.round(), ["review-new", "not-ready"])
+        self.comments.pop(); self.round()
         self.review(f"DeepSeek second review of {A[:8]}. One more remark.")
         self.assertEqual(self.round(), ["review-new", "not-ready"])
         self.assertEqual(self.run_tool("signals", "read", line.split()[3], "clean").returncode, 1)
@@ -149,6 +155,16 @@ class PullRequests(Bus):
         self.pr["labels"] = [{"name": "claude-review"}]; self.assertEqual(self.round(*ask), ["review-wanted"])
         for i, want in enumerate((["review-wanted"], ["review-wanted"], [])):
             self.pr["head"]["sha"] = str(i) * 40; self.assertEqual(self.round(*ask), ["pushed", "ci-green"] + want)
+
+    def test_a_red_ci_in_between_does_not_make_a_second_paid_review(self):
+        ask = ("--ask", "Opus"); self.ci("success"); self.round(*ask)
+        self.assertIn("is wanted", self.next("--ttl", "1500"))
+        self.ci("failure", number=2); self.assertEqual(self.round(*ask), ["ci-red"])
+        self.ci("success", number=3); self.assertEqual(self.round(*ask), ["ci-green", "review-wanted"])
+        self.assertEqual(self.next(), "")
+        line = self.run_tool("signals", "todo", "agent").stdout
+        self.run_tool("inbox", "ack", line.split()[3], "failed: too large")
+        self.assertEqual(self.run_tool("signals", "todo", "agent").stdout, "")
 
     def test_a_line_is_taken_by_one_and_comes_back(self):
         self.ci("failure"); self.round()
@@ -238,7 +254,8 @@ class SignedLines(Bus):
         good = self.line("lab", "lab")
         for bad, why in ((self.line("lab"), "no signature"), (self.line("lab", "alpine"), "not from lab@sh"),
                          (good.replace(" free ", " busy "), "not from"), (good.replace("lab@sh", "alpine@sh"), "not from"),
-                         (self.line("alpine", "alpine"), "speaks for another machine"), ("rm -rf\n", "not a bus line")):
+                         (self.line("alpine", "alpine"), "speaks for another machine"), ("rm -rf\n", "not a bus line"),
+                         (self.line("lab", "lab", tail='{"x-fu-signal":"ready","pr":7}'), "only for itself")):
             r = self.take(bad)
             self.assertEqual(r.returncode, 1); self.assertIn(why, r.stderr)
         self.assertFalse(os.path.exists(self.env["INBOX_LOG"]))

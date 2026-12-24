@@ -97,7 +97,7 @@ class Round:
     """Collects the signals of one round. Nothing is written before the whole round has been read."""
     def __init__(self):
         old = log(); self.held, self.new = last(old), []
-        self.asked = [(s["pr"], s["x-fu-by"]) for s in old if s[KEY] == "review-wanted"]
+        self.asked = {(s["pr"], s["x-fu-by"], s["sha"]) for s in old if s[KEY] == "review-wanted"}
 
     def tell(self, name, tail, who=None, same=("sha",)):
         """Tell the signal unless it is what the topic says already. same: the keys that must be equal for that."""
@@ -131,7 +131,7 @@ def ci(repo, sha):
 def names(text): return {n: m.start() for n in REVIEWERS if (m := re.search(rf"\b{n}\b", text))}
 
 def reviews(comments, sha):
-    """reviewer -> (signal, id of the comment), from the newest comment of each reviewer that names this head. Only a written "Blockers: N" is a
+    """reviewer -> (signal, id and time of the comment), from the newest comment of each reviewer that names this head. Only a written "Blockers: N" is a
     verdict. Everything else is prose, which a script must not judge: it becomes review-new for an agent."""
     out = {}
     for c in comments:
@@ -141,7 +141,7 @@ def reviews(comments, sha):
         by = TRAILER.search(c["body"])                    # a name in the first words, else the one in the trailer
         at = names(re.split(r"^[A-Z][a-z]+-by: ", head, flags=re.M)[0]) or names(by[1] if by else "")
         n = BLOCKERS.search(c["body"][:1500])
-        out[min(at, key=at.get) if at else "other"] = ("review-new" if not n else "review-blocker" if int(n[1]) else "review-clean", c["id"])
+        out[min(at, key=at.get) if at else "other"] = ("review-new" if not n else "review-blocker" if int(n[1]) else "review-clean", {"x-fu-comment": c["id"], "x-fu-at": c["updated_at"]})
     return out
 
 def read_pr(repo, n):
@@ -198,8 +198,8 @@ def tell_pr(r, a, n, p, item, fact):
     verdicts = {}
     for by, (verdict, comment) in sorted(p["reviews"].items()):
         old = r.held.get((n, "review", by), {})
-        if verdict == "review-new" and old.get("x-fu-comment") == comment: verdict = old[KEY]     # an agent has read it: signals read
-        r.tell(verdict, {**me, "x-fu-by": by, "x-fu-comment": comment}, same=("sha", "x-fu-comment")); verdicts[by] = verdict
+        if verdict == "review-new" and comment.items() <= old.items(): verdict = old[KEY]     # an agent has read it: signals read
+        r.tell(verdict, {**me, "x-fu-by": by, **comment}, same=("sha", *comment)); verdicts[by] = verdict
     if p["mergeable"] is False: r.tell("conflict", me, same=())
     elif p["mergeable"] and r.held.get((n, "merge", ""), {}).get(KEY) == "conflict": r.tell("conflict-gone", me, same=())
     if n == a.candidate or p["mergeable"] is None: return
@@ -207,8 +207,8 @@ def tell_pr(r, a, n, p, item, fact):
     done = name == "ci-green" and p["mergeable"] and not p["draft"] and "review-blocker" not in verdicts.values() and not fact("hold", n)
     known = p["author_association"] in TRUSTED or ASK_LABEL in [l["name"] for l in p["labels"]]
     for by in a.ask if done and known and age >= ASK_REST else ():
-        if by not in verdicts and r.asked.count((n, by)) < ASK_MAX: r.tell("review-wanted", {**me, "x-fu-by": by})
-    ok = done and ("review-clean" in gate or fact("nodsh", n))
+        if by not in verdicts and len({k for k in r.asked if k[:2] == (n, by)} | {(n, by, sha)}) <= ASK_MAX: r.tell("review-wanted", {**me, "x-fu-by": by})
+    ok = done and "review-new" not in verdicts.values() and ("review-clean" in gate or fact("nodsh", n))
     if ok: r.tell("ready", me, who="agent" if fact("yes", n) else None, same=("sha", "x-fu-who"))
     elif r.held.get((n, "ready", ""), {}).get(KEY) == "ready": r.tell("not-ready", me, same=())
 
@@ -257,13 +257,18 @@ def live(held):
 
 def waiting(who, free=False):
     """The lines that wait for that reader: not answered by an ack and, with free, not taken by a claim that still runs."""
-    acks, claims = {}, {}
+    acks, claims, first = {}, {}, {}
+    # the same review can be wanted twice, before and after a red CI of one head: it is one job, so one answer counts for both
+    job = lambda s: first.setdefault((s["pr"], s["x-fu-by"], s["sha"]), s["id"]) if s[KEY] == "review-wanted" else s["id"]
+    names = {s["id"]: job(s) for s in log()}
     for l in inbox.read_log():
         m, t = inbox.parse(l), inbox.tail_of(l)
-        if t.get(KEY): acks.pop(m["id"], 0); claims.pop(m["id"], 0)        # ids are short: an answer counts only after its line
-        elif m["kind"] == "ack": acks[t.get("re")] = 1
-        elif m["kind"] == "claim": claims[t.get("re")] = when(m["ts"]) + datetime.timedelta(minutes=t.get("ttl_min", 60))
-    return [s for s in live(last(log())) if s["x-fu-who"] == who and s["id"] not in acks and not (free and claims.get(s["id"], now()) > now())]
+        line = names.get(t.get("re"), t.get("re"))
+        if t.get(KEY):                                      # ids are short: only an answer after its line counts
+            if names.get(m["id"]) == m["id"]: acks.pop(m["id"], 0); claims.pop(m["id"], 0)
+        elif m["kind"] == "ack": acks[line] = 1
+        elif m["kind"] == "claim": claims[line] = when(m["ts"]) + datetime.timedelta(minutes=t.get("ttl_min", 60))
+    return [s for s in live(last(log())) if s["x-fu-who"] == who and names[s["id"]] not in acks and not (free and claims.get(names[s["id"]], now()) > now())]
 
 def cmd_todo(a):
     for s in waiting(a.who): print(s["line"])
@@ -279,9 +284,9 @@ def cmd_next(a):
 def cmd_read(a):
     with inbox.locked():
         r = Round()
-        s = next((s for s in r.held.values() if s["id"] == a.id and s[KEY] == "review-new"), None)
+        s = next((s for s in r.held.values() if s["id"] == a.id and s[KEY] == "review-new" and "x-fu-comment" in s), None)
         if not s: die(f"{a.id} is no review-new line of a head of now")
-        r.tell("review-" + a.verdict, {k: s[k] for k in ("pr", "sha", "x-fu-by", "x-fu-comment")})
+        r.tell("review-" + a.verdict, {k: s[k] for k in ("pr", "sha", "x-fu-by", "x-fu-comment", "x-fu-at")})
         r.write()
 
 def cmd_state(_):
