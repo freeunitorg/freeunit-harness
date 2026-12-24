@@ -43,11 +43,14 @@ class PullRequests(Bus):
     def ci(self, conclusion, status="completed", number=1, workflow=1, at="2026-12-24T11:00:00Z"):
         self.runs.append(dict(workflow_id=workflow, event="pull_request", run_number=number, status=status, conclusion=conclusion, created_at=at))
 
-    def review(self, body, who="MEMBER"): self.comments.append(dict(body=body, author_association=who))
+    def review(self, body, who="MEMBER"): self.comments.append(dict(id=len(self.comments) + 1, body=body, author_association=who))
+
+    def next(self, *args, **env):
+        r = self.run_tool("signals", "next", "agent", *args, **env); self.assertEqual(r.returncode, 0, r.stderr); return r.stdout
 
     def round(self, *args, ok=True, **extra):
         p, sha = self.pr, self.pr["head"]["sha"]
-        item = dict(number=7, state=p["state"], closed_at=p["closed_at"], pull_request={"merged_at": p["merged_at"]})
+        item = dict(number=7, milestone={"number": self.stone} if self.stone else None, state=p["state"], closed_at=p["closed_at"], pull_request={"merged_at": p["merged_at"]})
         d = {f"{R}/milestones?state=all": [dict(title="1.0", number=4)], f"{R}/issues?milestone=4&state=all": [item] if self.stone else [],
              f"{R}/issues/7": item, f"{R}/pulls/7": p, f"{R}/actions/runs?head_sha={sha}": {"workflow_runs": self.runs},
              f"{R}/issues/7/comments": self.comments, **({f"{R}/releases/tags/1.0": self.release} if self.release else {}), **extra}
@@ -114,6 +117,55 @@ class PullRequests(Bus):
         self.assertEqual(self.round(), ["left-milestone"])
         self.release = {"draft": False}; self.assertEqual(self.round(), ["released"])
         self.assertEqual(self.round(), [])
+
+    def test_an_agent_reads_a_review_and_the_round_goes_on_with_its_verdict(self):
+        self.ci("success"); self.review(f"DeepSeek review of {A[:8]}. Two remarks, see below."); self.round()
+        line = self.next("--name", "review-new")
+        self.assertIn("read it", line)
+        self.assertEqual(self.run_tool("signals", "read", line.split()[3], "clean").returncode, 0)
+        self.assertEqual(self.round(), ["ready"])                # not review-new again: it is the same comment
+        self.assertEqual(self.round(), [])
+        self.review(f"DeepSeek second review of {A[:8]}. One more remark.")
+        self.assertEqual(self.round(), ["review-new", "not-ready"])
+        self.assertEqual(self.run_tool("signals", "read", line.split()[3], "clean").returncode, 1)
+
+    def test_a_review_is_wanted_once_all_else_is_done(self):
+        ask = ("--ask", "Opus")
+        self.assertEqual(self.round(*ask), ["opened"])
+        self.ci("success"); self.assertEqual(self.round(*ask), ["ci-green", "review-wanted"])
+        self.assertEqual(self.round(*ask), [])
+        self.pr["head"]["sha"], self.runs = B, []
+        self.assertEqual(self.round(*ask), ["pushed"]); self.assertEqual(self.next(), "")
+        self.ci("success"); self.assertEqual(self.round(*ask), ["ci-green", "review-wanted"])
+        self.assertIn(B, self.next("--name", "review-wanted", "--by", "Opus"))
+        self.review(f"Claude Opus 5.6 review of {B[:8]}\nBlockers: 0"); self.assertEqual(self.round(*ask), ["review-clean"])
+        self.assertEqual(self.run_tool("signals", "todo", "agent").stdout, "")
+
+    def test_a_line_is_taken_by_one_and_comes_back(self):
+        self.ci("failure"); self.round()
+        self.assertEqual(self.next("--name", "conflict"), "")
+        line = self.next("--ttl", "30"); self.assertIn("CI failed", line)
+        self.assertEqual(self.next(), "")
+        self.assertEqual(self.run_tool("signals", "todo", "agent").stdout, line)       # still open, only taken
+        self.assertEqual([t["taken"] for t in json.loads(self.run_tool("signals", "state").stdout)["todo"]], [True])
+        self.assertEqual(self.next(SIGNALS_NOW="2026-12-24T12:31:00Z"), line)
+
+    def test_the_reviewer_of_a_trailer(self):
+        self.ci("success"); self.review(f"Review of {A[:8]}. Nothing found.\n\nPosted-by: Claude Sonnet 5.6\nReviewed-by: Claude Opus 5.6")
+        self.assertEqual(self.round("--ask", "Opus"), ["opened", "ci-green", "review-new"])       # Opus has read it, none is wanted
+        self.assertIn('"x-fu-by":"Opus"', self.next())
+
+    def test_only_one_item(self):
+        self.assertEqual(self.round("--only", "7"), ["opened"]); self.ci("failure")
+        self.assertEqual(self.round("--only", "7"), ["ci-red"]); self.assertEqual(self.round(), [])
+        self.assertEqual(self.round("--only", "8", **{f"{R}/issues/8": {"number": 8, "milestone": None, "state": "open"}}), [])
+        self.stone = 0; self.assertEqual(self.round("--only", "7"), ["left-milestone"])
+
+    def test_a_budget(self):
+        say = lambda s: self.run_tool("signals", "budget", "review", s).stdout
+        self.assertIn("limit is reached", say("out")); self.assertEqual(say("out"), "")
+        self.assertIn("budget review", self.run_tool("signals", "todo", "maintainer").stdout)
+        self.assertIn("money again", say("ok")); self.assertEqual(self.run_tool("signals", "todo", "maintainer").stdout, "")
 
     def test_an_ack_takes_a_signal_off_the_list(self):
         self.ci("failure"); self.round()

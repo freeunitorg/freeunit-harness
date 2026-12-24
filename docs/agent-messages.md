@@ -70,6 +70,8 @@ Claude session that starts asks on the bus first and waits for the ack.
 - A request can never ask for permission. "May I delete X" has no valid answer on the bus.
 - A `claim` line duplicates nothing: the claim file under `CLAIM_DIR` is the lock; the line
   is the announcement so a human sees it in one place.
+  The one exception is a `claim` with `re`, written by `tools/signals next`: it takes that line of the bus for `ttl_min`
+  minutes, and the log itself is the lock ([signals.md](signals.md)).
 - A `finding` line carries `path` to a file under `run/agent-findings/`; the line is at most
   the finding's title.
 

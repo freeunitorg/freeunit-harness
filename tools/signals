@@ -1,18 +1,24 @@
 #!/usr/bin/env python3
 """signals -- plain rules in place of a model: turn the state of pull requests and machines into fixed lines on the bus.
 
-  signals pr <owner/repo> <milestone> [--candidate N] [--gate REVIEWER] [--facts FILE] [--from TIME]
+  signals pr <owner/repo> <milestone> [--only N] [--candidate N] [--gate REVIEWER] [--ask REVIEWER] [--facts FILE] [--from TIME]
                                         one round over the pull requests of a milestone; writes and prints what changed
   signals box <role> [--root DIR]       one round over this machine: lock, disk and last job of tools/bench_slot.py
+  signals budget <name> <out|ok>        a spending limit is reached, or there is money again
   signals todo <script|agent|maintainer>   what waits for that reader now
+  signals next <script|agent|maintainer> [--name SIGNAL] [--by REVIEWER] [--ttl MINUTES]
+                                        take the oldest waiting line that nobody else has taken, and print it
+  signals read <id> <clean|blocker>     the verdict of an agent that has read the review of a review-new line
   signals state                         the state that follows from the log, as JSON
 
 Every signal is a line of tools/inbox. The names, their texts and who answers are in tools/signals.json. A signal is
 written once, when the state of its topic changes: the log itself is the memory, there is no other state file.
 Nothing is written on GitHub. No title, no comment text and no login goes into the log. Page: docs/signals.md.
 
+  --only N        look at this one item, for example after a web hook told of it; nothing when it is not in the milestone
   --candidate N   the pull request that carries the release; it does not count as an open item
   --gate NAME     the reviewer whose clean review of the head "ready" needs, for example DeepSeek (default: any)
+  --ask NAME      a reviewer whose review of the last head is wanted when all else is done (review-wanted); can be repeated
   --facts FILE    what GitHub does not show: {"yes": {"N": ...}, "hold": {"N": ...}, "nodsh": {"N": ...}}
                   yes: the maintainer approved the merge; hold: never ready; nodsh: needs no review by the gate
   --from TIME     first round only: also tell the merges since that time (default: none)
@@ -33,6 +39,7 @@ TRUSTED = ("OWNER", "MEMBER", "COLLABORATOR")
 REVIEWERS = ("DeepSeek", "Fable", "Codex", "Gemini", "Opus", "Sonnet", "Haiku")
 # "review of `5790cf36`", "at the current head 5790cf36", "Head SHA reviewed: 5790cf36..."
 READ = re.compile(r"\b(?:of|at|head|reviewed:)\s+[`*]*([0-9a-f]{7,40})\b", re.I)
+TRAILER = re.compile(r"^Reviewed-by: (.+)$", re.M)
 BLOCKERS = re.compile(r"\bBlockers:\**\s*(\d+)\b", re.I)
 
 def die(msg): print("signals: " + msg, file=sys.stderr); sys.exit(1)
@@ -68,15 +75,19 @@ def log():
 def topic(name, t):
     """Two signals of one topic replace each other: green and red CI of one pull request, a busy and a free machine."""
     what = NAMES[name]["topic"]
-    return (t.get("pr") or t.get("issue") or t.get("box") or t.get("x-fu-release"), what, t.get("x-fu-by", "") if what == "review" else "")
+    return (t.get("pr") or t.get("issue") or t.get("box") or t.get("x-fu-release") or t.get("x-fu-budget"), what, t.get("x-fu-by", "") if what in ("review", "ask") else "")
+
+def hold(held, s):
+    """Put a signal in its place. A new head makes the CI and the reviews of the old one void, and nobody has to review a
+    head that has its review, failed its CI or has a conflict."""
+    k = topic(s[KEY], s); held[k] = s
+    void = {"pushed": ("ci", "review", "ask"), "ci-red": ("ask",), "ci-stuck": ("ask",), "conflict": ("ask",)}.get(s[KEY], ())
+    for o in [o for o in held if o[0] == k[0] and (o[1] in void or (k[1] == "review" and o[1:] == ("ask", k[2])))]: del held[o]
 
 def last(signals):
-    """topic -> its newest signal. A new head makes the CI and the reviews of the old one void."""
+    """topic -> its newest signal."""
     held = {}
-    for s in signals:
-        held[topic(s[KEY], s)] = s
-        if s[KEY] == "pushed":
-            for k in [k for k in held if k[0] == s["pr"] and k[1] in ("ci", "review")]: del held[k]
+    for s in signals: hold(held, s)
     return held
 
 class Round:
@@ -87,9 +98,9 @@ class Round:
         """Tell the signal unless it is what the topic says already. same: the keys that must be equal for that."""
         old, tail = self.held.get(topic(name, tail)), {KEY: name, "x-fu-who": who or NAMES[name]["who"], **tail}
         if old and old[KEY] == name and all(old.get(k) == tail.get(k) for k in same): return
-        subject = f"PR {tail['pr']}" if "pr" in tail else f"issue {tail['issue']}" if "issue" in tail else tail.get("box") or tail["x-fu-release"]
+        subject = f"PR {tail['pr']}" if "pr" in tail else f"issue {tail['issue']}" if "issue" in tail else tail.get("box") or tail.get("x-fu-release") or f"budget {tail['x-fu-budget']}"
         self.new.append((f"{subject}: {NAMES[name]['text']}" + (f" ({tail['x-fu-by']})" if "x-fu-by" in tail else ""), tail))
-        self.held[topic(name, tail)] = tail
+        hold(self.held, tail)
 
     def write(self):
         for text, tail in self.new:
@@ -110,17 +121,20 @@ def ci(repo, sha):
     if all(r["conclusion"] in ("success", "neutral") for r in runs): return "ci-green", len(runs)
     return "ci-stuck", len(runs)                         # cancelled, or it waits for an approval: nobody continues it
 
+def names(text): return {n: m.start() for n in REVIEWERS if (m := re.search(rf"\b{n}\b", text))}
+
 def reviews(comments, sha):
-    """reviewer -> signal, from the newest comment of each reviewer that names this head. Only a written "Blockers: N" is a
+    """reviewer -> (signal, id of the comment), from the newest comment of each reviewer that names this head. Only a written "Blockers: N" is a
     verdict. Everything else is prose, which a script must not judge: it becomes review-new for an agent."""
     out = {}
     for c in comments:
         head = c["body"][:400]
         if c["author_association"] not in TRUSTED or not re.search(r"\breview", head, re.I): continue
         if not any(sha.startswith(m.lower()) for m in READ.findall(head)): continue
-        at = {n: m.start() for n in REVIEWERS if (m := re.search(rf"\b{n}\b", head))}
+        by = TRAILER.search(c["body"])                    # a name in the first words, else the one in the trailer
+        at = names(re.split(r"^[A-Z][a-z]+-by: ", head, flags=re.M)[0]) or names(by[1] if by else "")
         n = BLOCKERS.search(c["body"][:1500])
-        out[min(at, key=at.get) if at else "other"] = "review-new" if not n else "review-blocker" if int(n[1]) else "review-clean"
+        out[min(at, key=at.get) if at else "other"] = ("review-new" if not n else "review-blocker" if int(n[1]) else "review-clean", c["id"])
     return out
 
 def read_pr(repo, n):
@@ -140,8 +154,11 @@ def cmd_pr(a):
         r = Round()
         stone = next((m for m in pages(f"repos/{a.repo}/milestones?state=all") if m["title"] == a.milestone), None)
         if not stone: die(f"no milestone {a.milestone}")
-        items = {i["number"]: i for i in pages(f"repos/{a.repo}/issues?milestone={stone['number']}&state=all")}
         known = {k[0] for k, s in r.held.items() if k[1] == "life" and s[KEY] == "opened"}
+        if a.only:
+            i = gh(f"repos/{a.repo}/issues/{a.only}"); known &= {a.only}
+            items = {a.only: i} if (i["milestone"] or {}).get("number") == stone["number"] else {}
+        else: items = {i["number"]: i for i in pages(f"repos/{a.repo}/issues?milestone={stone['number']}&state=all")}
         first = not any(k[1] == "life" for k in r.held)
         for n in known - set(items): items[n] = dict(gh(f"repos/{a.repo}/issues/{n}"), left=True)
         want = [n for n, i in sorted(items.items()) if i["state"] == "open" or n in known or (first and a.since and "pull_request" in i
@@ -151,7 +168,7 @@ def cmd_pr(a):
         for n in want:
             if prs[n]: tell_pr(r, a, n, prs[n], items[n], fact)
             else: r.tell("left-milestone" if items[n].get("left") and items[n]["state"] == "open" else "opened" if items[n]["state"] == "open" else "closed", {"issue": n}, same=())
-        tag = gh(f"repos/{a.repo}/releases/tags/{a.milestone}", missing=True)
+        tag = None if a.only else gh(f"repos/{a.repo}/releases/tags/{a.milestone}", missing=True)
         if tag and not tag["draft"]: r.tell("released", {"x-fu-release": a.milestone}, same=())
         r.write()
 
@@ -169,16 +186,21 @@ def tell_pr(r, a, n, p, item, fact):
     head = r.held.get((n, "head", "")) or life
     if head and head["sha"] != sha:
         r.tell("pushed", me)
-        for k in [k for k in r.held if k[0] == n and k[1] in ("ci", "review")]: del r.held[k]
     name, runs = p["ci"]
     if name: r.tell(name, {**me, "x-fu-n": runs})
-    for by, verdict in sorted(p["reviews"].items()): r.tell(verdict, {**me, "x-fu-by": by})
+    verdicts = {}
+    for by, (verdict, comment) in sorted(p["reviews"].items()):
+        old = r.held.get((n, "review", by), {})
+        if verdict == "review-new" and old.get("x-fu-comment") == comment: verdict = old[KEY]     # an agent has read it: signals read
+        r.tell(verdict, {**me, "x-fu-by": by, "x-fu-comment": comment}, same=("sha", "x-fu-comment")); verdicts[by] = verdict
     if p["mergeable"] is False: r.tell("conflict", me, same=())
     elif p["mergeable"] and r.held.get((n, "merge", ""), {}).get(KEY) == "conflict": r.tell("conflict-gone", me, same=())
     if n == a.candidate or p["mergeable"] is None: return
-    gate = [v for by, v in p["reviews"].items() if by == a.gate or not a.gate]
-    ok = (name == "ci-green" and p["mergeable"] and not p["draft"] and "review-blocker" not in p["reviews"].values()
-          and ("review-clean" in gate or fact("nodsh", n)) and not fact("hold", n))
+    gate = [v for by, v in verdicts.items() if by == a.gate or not a.gate]
+    done = name == "ci-green" and p["mergeable"] and not p["draft"] and "review-blocker" not in verdicts.values() and not fact("hold", n)
+    for by in a.ask if done else ():
+        if by not in verdicts: r.tell("review-wanted", {**me, "x-fu-by": by})
+    ok = done and ("review-clean" in gate or fact("nodsh", n))
     if ok: r.tell("ready", me, who="agent" if fact("yes", n) else None, same=("sha", "x-fu-who"))
     elif r.held.get((n, "ready", ""), {}).get(KEY) == "ready": r.tell("not-ready", me, same=())
 
@@ -214,19 +236,48 @@ def size(text):
     if not m: raise ValueError(text)
     return float(m[1]) * 1024 ** " KMGT".index(m[2] or " ")
 
+def cmd_budget(a):
+    if not re.fullmatch(r"[a-z][a-z0-9-]{0,20}", a.name): sys.exit("signals: a budget has a short name, for example review")
+    with inbox.locked():
+        r = Round(); r.tell("budget-" + a.state, {"x-fu-budget": a.name}, same=()); r.write()
+
 # ---- readers ----
 def live(held):
-    """The newest signal of each topic, without the pull requests that are finished."""
+    """The newest signal of each topic, oldest first, without the pull requests that are finished."""
     gone = {k[0] for k, s in held.items() if k[1] == "life" and s[KEY] != "opened"}
-    return [s for k, s in held.items() if k[0] not in gone or k[1] == "life"]
+    return sorted((s for k, s in held.items() if k[0] not in gone or k[1] == "life"), key=lambda s: s["ts"])
+
+def waiting(who, free=False):
+    """The lines that wait for that reader: not answered by an ack and, with free, not taken by a claim that still runs."""
+    acks, claims = {}, {}
+    for l in inbox.read_log():
+        m, t = inbox.parse(l), inbox.tail_of(l)
+        if t.get(KEY): acks.pop(m["id"], 0); claims.pop(m["id"], 0)        # ids are short: an answer counts only after its line
+        elif m["kind"] == "ack": acks[t.get("re")] = 1
+        elif m["kind"] == "claim": claims[t.get("re")] = when(m["ts"]) + datetime.timedelta(minutes=t.get("ttl_min", 60))
+    return [s for s in live(last(log())) if s["x-fu-who"] == who and s["id"] not in acks and not (free and claims.get(s["id"], now()) > now())]
 
 def cmd_todo(a):
-    acked = {inbox.tail_of(l).get("re") for l in inbox.read_log() if inbox.parse(l)["kind"] == "ack"}
-    for s in live(last(log())):
-        if s["x-fu-who"] == a.who and s["id"] not in acked: print(s["line"])
+    for s in waiting(a.who): print(s["line"])
+
+def cmd_next(a):
+    with inbox.locked():
+        for s in waiting(a.who, free=True):
+            if (a.name or s[KEY]) != s[KEY] or (a.by or s.get("x-fu-by")) != s.get("x-fu-by"): continue
+            keep = {k: s[k] for k in ("pr", "issue", "sha", "box") if k in s}
+            inbox.append(inbox.compose("claim", f"taken: {NAMES[s[KEY]]['text']}", json.dumps({"re": s["id"], "ttl_min": a.ttl, **keep}, separators=(",", ":")), stamp(now()))[1])
+            print(s["line"]); return
+
+def cmd_read(a):
+    with inbox.locked():
+        r = Round()
+        s = next((s for s in r.held.values() if s["id"] == a.id and s[KEY] == "review-new"), None)
+        if not s: die(f"{a.id} is no review-new line of a head of now")
+        r.tell("review-" + a.verdict, {k: s[k] for k in ("pr", "sha", "x-fu-by", "x-fu-comment")})
+        r.write()
 
 def cmd_state(_):
-    signals, items, boxes, release = log(), {}, {}, {}
+    signals, items, boxes, release, budgets = log(), {}, {}, {}, {}
     for (subject, what, by), s in last(signals).items():
         if "pr" in s or "issue" in s:
             o = items.setdefault(str(subject), {})
@@ -235,18 +286,27 @@ def cmd_state(_):
             if s.get("sha") and what in ("life", "head"): o["sha"] = s["sha"] if what == "head" or "sha" not in o else o["sha"]
             if what == "ci": o["runs"] = s["x-fu-n"]
         elif "box" in s: boxes.setdefault(subject, {})[what] = s[KEY]
+        elif "x-fu-budget" in s: budgets[subject] = s[KEY]
         else: release.setdefault(subject, {})[what] = s[KEY]
     news = [{"t": s["ts"], "s": s[KEY], "who": s["x-fu-who"], **{k: s[k] for k in ("pr", "issue", "box") if k in s},
              **({"by": s["x-fu-by"]} if "x-fu-by" in s else {})} for s in signals]
-    print(json.dumps({"format": "fu-signals/1", "items": items, "boxes": boxes, "releases": release, "news": news}, indent=1))
+    todo = []
+    for who in ("agent", "maintainer"):
+        free = {s["id"] for s in waiting(who, free=True)}
+        todo += [{"id": s["id"], "s": s[KEY], "who": who, "taken": s["id"] not in free, **{k: s[k] for k in ("pr", "issue", "box") if k in s}} for s in waiting(who)]
+    print(json.dumps({"format": "fu-signals/1", "items": items, "boxes": boxes, "releases": release, "budgets": budgets, "todo": todo, "news": news}, indent=1))
 
 def main():
     p = argparse.ArgumentParser(prog="signals", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
     c = sub.add_parser("pr"); c.set_defaults(run=cmd_pr); c.add_argument("repo"); c.add_argument("milestone")
-    c.add_argument("--candidate", type=int); c.add_argument("--gate"); c.add_argument("--facts"); c.add_argument("--from", dest="since")
+    c.add_argument("--candidate", type=int); c.add_argument("--gate"); c.add_argument("--ask", action="append", default=[], choices=REVIEWERS); c.add_argument("--only", type=int); c.add_argument("--facts"); c.add_argument("--from", dest="since")
     c = sub.add_parser("box"); c.set_defaults(run=cmd_box); c.add_argument("role"); c.add_argument("--root")
-    c = sub.add_parser("todo"); c.set_defaults(run=cmd_todo); c.add_argument("who", choices=("script", "agent", "maintainer"))
+    c = sub.add_parser("budget"); c.set_defaults(run=cmd_budget); c.add_argument("name"); c.add_argument("state", choices=("out", "ok"))
+    for name, run in ("todo", cmd_todo), ("next", cmd_next):
+        c = sub.add_parser(name); c.set_defaults(run=run); c.add_argument("who", choices=("script", "agent", "maintainer"))
+    c.add_argument("--name", choices=NAMES); c.add_argument("--by"); c.add_argument("--ttl", type=int, default=60)
+    c = sub.add_parser("read"); c.set_defaults(run=cmd_read); c.add_argument("id"); c.add_argument("verdict", choices=("clean", "blocker"))
     sub.add_parser("state").set_defaults(run=cmd_state)
     a = p.parse_args(); a.run(a)
 

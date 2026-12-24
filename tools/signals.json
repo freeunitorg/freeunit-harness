@@ -13,6 +13,7 @@
   "review-clean":   {"topic": "review","who": "script",     "text": "review without a blocker"},
   "review-blocker": {"topic": "review","who": "agent",      "text": "review with a blocker"},
   "review-new":     {"topic": "review","who": "agent",      "text": "review without a written verdict, read it"},
+  "review-wanted":  {"topic": "ask",   "who": "agent",      "text": "all else is done, a review of this head is wanted"},
   "conflict":       {"topic": "merge", "who": "agent",      "text": "conflict with the base branch"},
   "conflict-gone":  {"topic": "merge", "who": "script",     "text": "no conflict any more"},
   "ready":          {"topic": "ready", "who": "maintainer", "text": "ready to merge"},
@@ -23,6 +24,8 @@
   "job-done":       {"topic": "job",   "who": "agent",      "text": "a job ended, read its result"},
   "job-failed":     {"topic": "job",   "who": "agent",      "text": "a job failed"},
   "disk-low":       {"topic": "disk",  "who": "agent",      "text": "less free disk than its floor"},
-  "disk-ok":        {"topic": "disk",  "who": "script",     "text": "enough free disk again"}
+  "disk-ok":        {"topic": "disk",  "who": "script",     "text": "enough free disk again"},
+  "budget-out":     {"topic": "budget","who": "maintainer", "text": "the spending limit is reached"},
+  "budget-ok":      {"topic": "budget","who": "script",     "text": "there is money again"}
  }
 }

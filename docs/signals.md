@@ -14,6 +14,8 @@ keys below in its json tail.
 | `pr`, `issue`, `box`, `x-fu-release` | what it is about; `box` is a role, never a host name |
 | `sha` | the head it is true for; on another head it says nothing |
 | `x-fu-by` | the reviewer |
+| `x-fu-comment` | the id of the comment that holds the review |
+| `x-fu-budget` | the name of a spending limit |
 | `x-fu-job` | the job of `tools/bench_slot.py` |
 
 ## Rules
@@ -34,12 +36,36 @@ export INBOX_SENDER=watcher@sh
 tools/signals pr freeunitorg/freeunit 1.37.4 --candidate 1138 --gate DeepSeek    # one round
 tools/signals box lab --root /srv/bench                                          # on a machine, one round
 tools/signals todo agent                                                         # what waits for an agent now
-tools/inbox ack 52d303 "read, no blocker"                                        # takes it off that list
 tools/signals state                                                              # JSON for a page
 ```
 
 One round over 16 pull requests takes about 60 requests and 6 seconds. That needs a read-only token: without one GitHub
 allows 60 requests an hour.
+
+## One queue
+
+There is no queue beside the log. What waits is every signal without an answer, so a job cannot be in one list and missing
+in another.
+
+1. **Something happens.** A web hook only says where to look: `tools/signals pr <repo> <milestone> --only N`. The round reads
+   GitHub itself. A lost, late or repeated event therefore does no harm, and the full round every few minutes finds what a
+   hook missed.
+2. **A script or a model takes a line.** `tools/signals next agent --name review-new --ttl 60` prints the oldest free line and
+   writes a `claim` with its id. Two takers never get the same line. When the time is over without an answer, the line is
+   free again.
+3. **It answers.**
+
+| Line | Who takes it | Answer |
+|---|---|---|
+| `review-new` | any model that can read a comment | `tools/signals read <id> clean` or `blocker`; the next round goes on with that verdict |
+| `review-wanted` | the reviewer in `x-fu-by` (`--by`) | the review as a comment with the head and `Blockers: N`; the next round sees it. When it cannot: leave the claim to run out |
+| `ci-red`, `ci-stuck`, `conflict`, `review-blocker` | a coding agent | a new commit or a new run changes the state; if neither is needed, `tools/inbox ack <id> "why"` |
+| `job-done`, `job-failed` | an agent on that machine | `tools/inbox ack <id> "result"` |
+| `ready`, `budget-out` | the maintainer | the merge; `tools/signals budget <name> ok` |
+
+`review-wanted` comes only with `--ask REVIEWER`, once per head: CI is green, no conflict, no draft, no known blocker, no
+hold, and that reviewer has not reviewed this head. That is the moment for a review that costs money. A new head, a red CI
+or a conflict takes it back. Whoever takes a line reads the pull request again before spending.
 
 ## Several machines
 
