@@ -23,11 +23,44 @@ die() {
     exit 1
 }
 
+# In the container of the Dockerfile here, Docker starts and stops FreeUnit.
+outside() {
+    [ -z "${EVENING_INSIDE:-}" ] \
+        || die "FreeUnit is already here. Start and stop the container with docker."
+}
+
 running() {
+    [ -z "${EVENING_INSIDE:-}" ] || return 0
     [ "$(docker inspect -f '{{.State.Running}}' "$NAME" 2>/dev/null)" = true ]
 }
 
+# In the first seconds the image starts FreeUnit once to set itself up, and then
+# again. PID 1 is unitd only from the second start on.
+READY='grep -q unitd /proc/1/comm'
+
+ready() {
+    if [ -n "${EVENING_INSIDE:-}" ]; then
+        sh -c "$READY" 2>/dev/null || return 1
+    else
+        docker exec "$NAME" sh -c "$READY" 2>/dev/null || return 1
+    fi
+    control -f http://localhost/config >/dev/null 2>&1
+}
+
+wait_ready() {
+    tries=0
+    until ready; do
+        tries=$((tries + 1))
+        [ "$tries" -lt 30 ] || die "FreeUnit did not start. Look here: docker logs $NAME"
+        sleep 1
+    done
+}
+
 control() {
+    if [ -n "${EVENING_INSIDE:-}" ]; then
+        curl -sS --unix-socket "$SOCKET" "$@"
+        return
+    fi
     docker exec -i "$NAME" curl -sS --unix-socket "$SOCKET" "$@"
 }
 
@@ -42,6 +75,7 @@ apply() {
 }
 
 start() {
+    outside
     docker info >/dev/null 2>&1 \
         || die "Docker does not answer. Start Docker, then try again."
 
@@ -55,18 +89,7 @@ start() {
     docker run -d --name "$NAME" -p "127.0.0.1:$PORT:8080" \
         -v "$PWD:/www:ro" "$IMAGE" >/dev/null
 
-    # The image first starts FreeUnit once to set itself up, and then again.
-    # PID 1 is unitd only from the second start on.
-    tries=0
-    until docker exec "$NAME" sh -c 'grep -q unitd /proc/1/comm' 2>/dev/null \
-        && control -f http://localhost/config >/dev/null 2>&1
-    do
-        tries=$((tries + 1))
-        [ "$tries" -lt 30 ] \
-            || die "FreeUnit did not start. Look here: docker logs $NAME"
-        sleep 1
-    done
-
+    wait_ready
     apply configs/start.json
     echo "FreeUnit is running: http://localhost:$PORT/"
 }
@@ -79,6 +102,7 @@ case ${1:-} in
         [ $# -eq 2 ] || die "Name one file: ./evening apply configs/start.json"
         [ -f "$2" ] || die "There is no file $2"
         running || die "FreeUnit is not running. Start it: ./evening start"
+        wait_ready
         apply "$2"
         ;;
     show)
@@ -86,6 +110,7 @@ case ${1:-} in
         control http://localhost/config
         ;;
     stop)
+        outside
         docker rm -f "$NAME" >/dev/null
         echo "FreeUnit is stopped."
         ;;

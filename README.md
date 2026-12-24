@@ -29,7 +29,7 @@ a `make validate` target and `tools/validate`, which build, run the C tests and 
 pytest group, and write one JSON verdict.
 
 New to servers? [quests/first-evening](quests/first-evening/README.md) is one evening with
-three small tasks, and it needs only a browser.
+three small tasks. The first one needs only a browser, the other two need Docker.
 
 ## Layout
 
