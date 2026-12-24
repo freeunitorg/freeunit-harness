@@ -144,6 +144,7 @@ class Host:
         self.image = lab(up + "_BENCH_IMAGE")
         self.php = lab(up + "_BENCH_PHP")
         self.dir = lab(up + "_BENCH_DIR")
+        self.oha = lab(up + "_BENCH_OHA") or lab("OHA") or "/usr/local/bin/oha"
 
     def sh(self, script, data=None, check=True):
         cmd = ["sh", "-c", script]
@@ -156,7 +157,8 @@ class Host:
         """Start host.py detached, wait for it, return its result or None."""
         root = self.dir or self.sh('printf %s "$HOME"').decode() + "/release-bench"
         run = f"{root}/runs/{run_id}"
-        job = {**job, "dir": root, "image": self.image, "php": self.php}
+        job = {**job, "dir": root, "image": self.image, "php": self.php,
+               "oha": self.oha}
         buf = io.BytesIO()
         with tarfile.open(fileobj=buf, mode="w") as tar:
             tar.add(KIT, "kit", filter=lambda t: None if "__pycache__" in t.name else t)
@@ -297,7 +299,6 @@ def main():
     job = {"base": base, "candidate": sha, "repo": repo.url, "cases": cases,
            "rounds": a.rounds, "restarts": a.restarts, "wait": 60 * a.wait, "busy": a.busy,
            "server_cpu": a.server_cpu, "load_cpu": a.load_cpu,
-           "oha": lab("OHA") or "/usr/local/bin/oha",
            "owner": f"release-bench {version} {sha[:12]} from {socket.gethostname()}"}
     with concurrent.futures.ThreadPoolExecutor(len(hosts)) as pool:
         done = dict(zip(roles, pool.map(lambda h: h.run(job, run_id), hosts)))
