@@ -93,6 +93,8 @@ nearly went into a release report before anyone checked — see
   it when the change under test runs *before* the first request — a
   `bench-release.sh` result on such a change is a truthful, uninformative 0%,
   and is only half the report.
+- `docs/perf/release-bench.md` (from the repository root): `tools/release-bench.py`,
+  the check before a release tag. 20 cases on two hosts, one answer.
 - [`references/release-ab.md`](references/release-ab.md) — `tools/bench-release.sh`,
   the two-build release-cut variant: request-thread CPU straight from
   `/proc`, ABBA ordering, and the guard list with the failure each one caught.
