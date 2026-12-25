@@ -91,6 +91,46 @@ bad = dict(rows[0], metric="bad", value=3.0, phase="ab")
 res3, _ = pc.verdicts(rows + [bad], "server_us", 5.0, {})
 eq("invalid verdict", {(x["phase"], x["metric"]): x for x in res3}[("ab", "server_us")]["verdict"], "INVALID")
 
+# One odd block: B is 3 percent higher in block 0 only, otherwise equal to A.
+# Block deltas 3 0 0 0, each side 100 100.2 99.8 100 (var 0.08/3): the cells
+# alone give se = 0.0583 and a CI of [0.63, 0.87]; the blocks give
+# stdev(3, 0, 0, 0) / 2 = 0.75, half = 2.064 * 0.75 = 1.548 -> no claim.
+def synth(phase, factors):
+    out = []
+    for k, f in enumerate(factors):
+        n = {"A": 0, "B": 0}
+        for slot, side in enumerate("ABBABAAB" if k % 2 == 0 else "BAABABBA"):
+            v = (100.0, 100.2, 99.8, 100.0)[n[side]] * (f if side == "B" else 1.0)
+            n[side] += 1
+            out.append({"job": "t", "phase": phase, "side": side, "rev": "r", "cell": "c",
+                        "block": k, "slot": slot, "metric": "server_us", "value": v})
+    return out
+
+
+def one(rows, phase, ext=None):
+    return [x for x in pc.verdicts(rows, "server_us", 5.0, ext or {})[0] if x["phase"] == phase][0]
+
+
+null4 = synth("null", [1, 1, 1, 1])
+odd = one(null4 + synth("ab", [1.03, 1, 1, 1]), "ab")
+near("odd block delta", odd["delta_pct"], 0.75)
+near("odd block half-width", odd["ci_high"] - odd["delta_pct"], 1.548)
+eq("odd block method", odd["method"], "welch-spread")
+eq("odd block verdict", odd["verdict"], "NO CLAIM")
+even = one(null4 + synth("ab", [1.03, 1.03, 1.03, 1.03]), "ab")
+eq("even blocks method", even["method"], "welch-blocks")
+eq("even blocks verdict", even["verdict"], "CLAIM")
+eq("null keeps the cell error", one(synth("null", [1.03, 1, 1, 1]), "null")["method"], "welch-blocks")
+
+# An INVALID null phase gives no band; a band from another job still works.
+alert = dict(null4[0], metric="alerts", value=1.0)
+spoiled = null4 + [alert] + synth("ab", [1.03, 1.03, 1.03, 1.03])
+eq("invalid null", one(spoiled, "null")["verdict"], "INVALID")
+eq("ab after an invalid null", one(spoiled, "ab")["verdict"], "NO NULL GATE")
+eq("ab line after an invalid null", one(spoiled, "ab")["line"],
+   "the null phase is INVALID, no claim (B is 3.0 percent more server CPU per request (us))")
+eq("ab with an external band", one(spoiled, "ab", {("c", "server_us"): 1.0})["verdict"], "CLAIM")
+
 # describe(): the database tree gets its own prefix, like router and server.
 eq("describe db_us", pc.describe("db_us"), "database us per request")
 eq("describe db_instructions", pc.describe("db_instructions"), "database instructions per request")

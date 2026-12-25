@@ -1,21 +1,22 @@
 {
- "taken_at": "2026-12-22T03:12:25Z",
+ "taken_at": "2026-12-23T21:48:13Z",
  "heads": {
-  "master": "0ae73b761a21c3f2fb2d778ce8764e4cac8734ae",
+  "master": "93afde8f3c8c1d4a7081090af5fc6bdde0ff6f6a",
   "release_branch": "3f5e1e68aca3fb91a715a660aff1e838eae782d8",
-  "candidate": "15068e592786ddc472c738988d6cf870b9644ab7"
+  "candidate": "c6a4eb3a88e603ad5fac7361ed95921944704266"
  },
  "candidate": {
   "pr": 1138,
   "draft": true,
   "state": "open",
   "merged": false,
-  "commits": 50
+  "commits": 126
  },
  "checks": {
-  "pending": 24,
+  "failure": 1,
+  "pending": 19,
   "skipped": 4,
-  "success": 53
+  "success": 57
  },
  "milestone": [
   {
@@ -241,6 +242,12 @@
    "is_pr": true
   },
   {
+   "number": 1113,
+   "state": "closed",
+   "title": "controller: send the whole response",
+   "is_pr": true
+  },
+  {
    "number": 1114,
    "state": "closed",
    "title": "docker: update the NTS PHP 8.6 base to 8.6.1",
@@ -256,6 +263,12 @@
    "number": 1119,
    "state": "closed",
    "title": "deps: move Wasmtime to 48.0.12",
+   "is_pr": true
+  },
+  {
+   "number": 1120,
+   "state": "open",
+   "title": "Run unitd without a pid file or control socket, and from a --config file",
    "is_pr": true
   },
   {
@@ -302,49 +315,49 @@
   },
   {
    "number": 1129,
-   "state": "open",
+   "state": "closed",
    "title": "docker: warn when several .json files replace each other; document initial config",
    "is_pr": true
   },
   {
    "number": 1131,
-   "state": "open",
+   "state": "closed",
    "title": "Isolation: unmount what was mounted behind a link in the rootfs",
    "is_pr": true
   },
   {
    "number": 1132,
-   "state": "open",
+   "state": "closed",
    "title": "fix(proxy): release the request once when a chunk header fails",
    "is_pr": true
   },
   {
    "number": 1133,
-   "state": "open",
+   "state": "closed",
    "title": "fix(sockaddr): keep the \"@\" of an abstract socket in the parsed string",
    "is_pr": true
   },
   {
    "number": 1134,
-   "state": "open",
+   "state": "closed",
    "title": "docs: correct the abstract socket version and the PHP minimums",
    "is_pr": true
   },
   {
    "number": 1135,
-   "state": "open",
+   "state": "closed",
    "title": "Python: ignore the body of an ASGI WebSocket handshake",
    "is_pr": true
   },
   {
    "number": 1136,
-   "state": "open",
+   "state": "closed",
    "title": "fix(router): keep the queue of a restarted application for its requests",
    "is_pr": true
   },
   {
    "number": 1137,
-   "state": "open",
+   "state": "closed",
    "title": "fix(router): end a configuration apply with the task of the engine",
    "is_pr": true
   },
@@ -353,9 +366,579 @@
    "state": "open",
    "title": "release: 1.37.4 candidate (backport batch + release prep)",
    "is_pr": true
+  },
+  {
+   "number": 1139,
+   "state": "closed",
+   "title": "Python: ASGI HTTP receive() after and around the end of a response",
+   "is_pr": true
+  },
+  {
+   "number": 1140,
+   "state": "closed",
+   "title": "Python: ASGI WebSocket receive() and send() as in 1.37.3",
+   "is_pr": true
+  },
+  {
+   "number": 1141,
+   "state": "closed",
+   "title": "fix(port): keep the socket mark count right after a message with no mark",
+   "is_pr": true
+  },
+  {
+   "number": 1142,
+   "state": "closed",
+   "title": "fix(libunit): do not count a failed segment against the shm limit",
+   "is_pr": true
+  },
+  {
+   "number": 1143,
+   "state": "closed",
+   "title": "fix(router): bound the time that a stopped idle process blocks requests",
+   "is_pr": true
+  },
+  {
+   "number": 1144,
+   "state": "closed",
+   "title": "fix(main): exit when a signal meets the start or the exit of a process",
+   "is_pr": true
+  },
+  {
+   "number": 1145,
+   "state": "closed",
+   "title": "fix(router): remove the context ports of a freed application from rt->ports",
+   "is_pr": true
+  },
+  {
+   "number": 1146,
+   "state": "closed",
+   "title": "fix(main): reset an ignored SIGCHLD at start",
+   "is_pr": true
+  },
+  {
+   "number": 1147,
+   "state": "closed",
+   "title": "ci: survive a slow mirror in the dnf jobs",
+   "is_pr": true
+  },
+  {
+   "number": 1148,
+   "state": "closed",
+   "title": "fix(main): copy the application name out of the START_PROCESS message",
+   "is_pr": true
+  },
+  {
+   "number": 1149,
+   "state": "closed",
+   "title": "fix(libunit): remove the requests of a context that ends from port lists",
+   "is_pr": true
+  },
+  {
+   "number": 1150,
+   "state": "closed",
+   "title": "fix: eleven bugs in the core, Python and Go for 1.37.4",
+   "is_pr": true
+  },
+  {
+   "number": 1151,
+   "state": "closed",
+   "title": "fix: thirteen bugs in the router, Node.js, Java and the configuration for 1.37.4",
+   "is_pr": true
+  },
+  {
+   "number": 1152,
+   "state": "closed",
+   "title": "Isolation: make the mounts of a rootfs in a mount namespace",
+   "is_pr": true
+  },
+  {
+   "number": 1153,
+   "state": "closed",
+   "title": "fix(app): give worker threads a full stack on musl",
+   "is_pr": true
+  },
+  {
+   "number": 1155,
+   "state": "closed",
+   "title": "Isolation: fix a crash of main with a rootfs and no CAP_SETUID",
+   "is_pr": true
+  },
+  {
+   "number": 1162,
+   "state": "closed",
+   "title": "Proxy: fixed $response_header_* in the access log",
+   "is_pr": true
+  },
+  {
+   "number": 1165,
+   "state": "closed",
+   "title": "ci: give the module tests 20 minutes instead of 12",
+   "is_pr": true
+  },
+  {
+   "number": 1166,
+   "state": "closed",
+   "title": "Router, proxy, main: seven fixes for 1.37.4",
+   "is_pr": true
   }
  ],
  "commits": [
+  {
+   "sha": "93afde8f3c8c1d4a7081090af5fc6bdde0ff6f6a",
+   "date": "2026-12-23T22:22:47+01:00",
+   "subject": "Tests: waited for the upstream of the unsent request test.",
+   "pr": 1166
+  },
+  {
+   "sha": "084e589160dc4eba4fb0cdac94490de4691fd279",
+   "date": "2026-12-23T22:22:47+01:00",
+   "subject": "Router: unlinked the old listener configurations.",
+   "pr": 1166
+  },
+  {
+   "sha": "bb2e3ac372427fd57e511c63aab567c252593ef3",
+   "date": "2026-12-23T22:22:47+01:00",
+   "subject": "Main: removed the file of a Unix socket that is not used.",
+   "pr": 1166
+  },
+  {
+   "sha": "a929303b8ddda0b5076ab9d9cac197667e5dd884",
+   "date": "2026-12-23T22:22:47+01:00",
+   "subject": "Router: released the TLS configuration before its pool.",
+   "pr": 1166
+  },
+  {
+   "sha": "5fa571f0c7ca0b1fbb72589ee3ff6efd64f67771",
+   "date": "2026-12-23T22:22:47+01:00",
+   "subject": "Proxy: completed a response with \"Content-Length: 0\" at once.",
+   "pr": 1166
+  },
+  {
+   "sha": "63c7d05f01f1d5e0b7661e18263041fc0db72975",
+   "date": "2026-12-23T22:22:47+01:00",
+   "subject": "Proxy: released an upstream request that was not sent.",
+   "pr": 1166
+  },
+  {
+   "sha": "5b58919cea2ef30476d8689ffebd3f9270fac8b5",
+   "date": "2026-12-23T22:22:47+01:00",
+   "subject": "Proxy: ignored upstream events after the request failed.",
+   "pr": 1166
+  },
+  {
+   "sha": "c04ce52a07309aa93ebef3e26b503a61cf4063fe",
+   "date": "2026-12-23T22:22:47+01:00",
+   "subject": "Router: copied the header of an application response.",
+   "pr": 1166
+  },
+  {
+   "sha": "12c43f507f967339646b6203e6341457010fc47a",
+   "date": "2026-12-23T22:21:57+01:00",
+   "subject": "ci: give the module tests 20 minutes instead of 12",
+   "pr": 1165
+  },
+  {
+   "sha": "20a2e7bb90c9711117b8fc3dc2d79bf17ef45102",
+   "date": "2026-12-23T15:55:38+00:00",
+   "subject": "Proxy: fixed $response_header_* in the access log.",
+   "pr": 1162
+  },
+  {
+   "sha": "1a05fc4a31e514a8ac3a284caac406c710baf7e2",
+   "date": "2026-12-23T16:55:33+01:00",
+   "subject": "ci: survive a slow mirror in the dnf jobs",
+   "pr": 1147
+  },
+  {
+   "sha": "9707f658908245fa3928f2eb268415cb5b539064",
+   "date": "2026-12-23T16:55:25+01:00",
+   "subject": "fix(app): give worker threads a full stack on musl",
+   "pr": 1153
+  },
+  {
+   "sha": "372f9f767450f6915ba2a5fae6d962a02b2bfed9",
+   "date": "2026-12-23T16:55:16+01:00",
+   "subject": "conf: load a stored configuration with a bad map number or Python name",
+   "pr": 1151
+  },
+  {
+   "sha": "f1acefb1288bd1a3f7c94561fbb838149087bc86",
+   "date": "2026-12-23T16:55:16+01:00",
+   "subject": "conf: do not read past the version of a module for a bad \"type\"",
+   "pr": 1151
+  },
+  {
+   "sha": "723227a946b0940aa2d2d5d4bf3d1c7790885a5e",
+   "date": "2026-12-23T16:55:16+01:00",
+   "subject": "router: do not use a request after it was freed on a requeue",
+   "pr": 1151
+  },
+  {
+   "sha": "5a68dc447dffd654b9ebb2dd26a41f8d18aba281",
+   "date": "2026-12-23T16:55:16+01:00",
+   "subject": "conf: check the range of the numbers in \"uidmap\" and \"gidmap\"",
+   "pr": 1151
+  },
+  {
+   "sha": "91b21f289be5cfd17366f5c5474b5f3709f4e998",
+   "date": "2026-12-23T16:55:16+01:00",
+   "subject": "conf: reject a null character in Python \"module\" and \"callable\"",
+   "pr": 1151
+  },
+  {
+   "sha": "071b72e1cc59d7171cdce27726d3ae1f320ae4f0",
+   "date": "2026-12-23T16:55:16+01:00",
+   "subject": "java: clear an exception of the WebSocket close handler",
+   "pr": 1151
+  },
+  {
+   "sha": "09ad658f3f7d4ad497f872ffba5b2c689ab00aaa",
+   "date": "2026-12-23T16:55:16+01:00",
+   "subject": "java: do not close a request that the handler has not seen",
+   "pr": 1151
+  },
+  {
+   "sha": "53020b67c946eb1f1a9546417979586facbd8d45",
+   "date": "2026-12-23T16:55:16+01:00",
+   "subject": "unit: finish a request that is answered with an error after the upgrade",
+   "pr": 1151
+  },
+  {
+   "sha": "10b2c56b4960fd75cde1f1949a294e0acfd110eb",
+   "date": "2026-12-23T16:55:16+01:00",
+   "subject": "java: skip the request body that is in a file",
+   "pr": 1151
+  },
+  {
+   "sha": "1c5443c252150c99c7d3db77889343dfe5672b29",
+   "date": "2026-12-23T16:55:16+01:00",
+   "subject": "node: complete a WebSocket close that the server started",
+   "pr": 1151
+  },
+  {
+   "sha": "e0feb72b9e0b7c9a18bebc3b397334f0f5e44daa",
+   "date": "2026-12-23T16:55:16+01:00",
+   "subject": "node: emit \"drain\" on each response that has to wait",
+   "pr": 1151
+  },
+  {
+   "sha": "3aa9209f635313c3d41171330c561cd9112d4925",
+   "date": "2026-12-23T16:55:16+01:00",
+   "subject": "node: end a response after its queued output",
+   "pr": 1151
+  },
+  {
+   "sha": "aecb1d413859b304af3e8c83abef211612297a40",
+   "date": "2026-12-23T16:55:16+01:00",
+   "subject": "node: send short strings in the encoding of the caller",
+   "pr": 1151
+  },
+  {
+   "sha": "810cb49a448305fb9151a8dd99864ff1de7384ab",
+   "date": "2026-12-23T16:55:16+01:00",
+   "subject": "node: do not send the data of a write() after end()",
+   "pr": 1151
+  },
+  {
+   "sha": "47cdd9a5d7c3ba4c522f97a6af8e1c6217060a10",
+   "date": "2026-12-23T16:55:08+01:00",
+   "subject": "tests: fix an IPv4 octet test where nxt_uint_t is 64-bit",
+   "pr": 1150
+  },
+  {
+   "sha": "1474c5f68a570cd8ff43f1276f41f0cc5ee9188e",
+   "date": "2026-12-23T16:55:08+01:00",
+   "subject": "ci: run the test of a stored malformed address",
+   "pr": 1150
+  },
+  {
+   "sha": "0969c51107e096ba9d9034a0a8bbca2ffc7c462f",
+   "date": "2026-12-23T16:55:08+01:00",
+   "subject": "fix(http): load a stored malformed IPv4 address with a prefix",
+   "pr": 1150
+  },
+  {
+   "sha": "42ad8ef45b6e017c8ed8ee23955ab6afeec3c733",
+   "date": "2026-12-23T16:55:08+01:00",
+   "subject": "revert: fix(sockaddr): refuse an IPv4 octet that overflows",
+   "pr": 1150
+  },
+  {
+   "sha": "a274a07618ddcacf1b54be82a57586f28a0c6642",
+   "date": "2026-12-23T16:55:08+01:00",
+   "subject": "test: skip without tmpfs or OpenSSL, and watch one process",
+   "pr": 1150
+  },
+  {
+   "sha": "71e115bd445664062192be64ce2827bfd28bb669",
+   "date": "2026-12-23T16:55:08+01:00",
+   "subject": "docs(python): correct the comment about a failed start_response()",
+   "pr": 1150
+  },
+  {
+   "sha": "f95fa2eddbbc690071b519fc228f48cf9e865b74",
+   "date": "2026-12-23T16:55:08+01:00",
+   "subject": "fix(http): accept 255.255.255.255 with a prefix again",
+   "pr": 1150
+  },
+  {
+   "sha": "7ac52943c1d681e1c7ef5e04ceccd44cadc338ae",
+   "date": "2026-12-23T16:55:08+01:00",
+   "subject": "fix(controller): keep the stored configuration after a failed start",
+   "pr": 1150
+  },
+  {
+   "sha": "432eff477805e4735ca937106cff444b1489851b",
+   "date": "2026-12-23T16:55:08+01:00",
+   "subject": "fix(http): refuse a malformed IPv4 address with a prefix",
+   "pr": 1150
+  },
+  {
+   "sha": "d119246e01995368a0bdd6b2b5abfa9920861772",
+   "date": "2026-12-23T16:55:08+01:00",
+   "subject": "fix(controller): keep the files that the stored configuration names",
+   "pr": 1150
+  },
+  {
+   "sha": "e649a7802afdc44cc46d553554e459bc754a1391",
+   "date": "2026-12-23T16:55:08+01:00",
+   "subject": "fix(http): apply \"rewrite\" once with variables in \"pass\"",
+   "pr": 1150
+  },
+  {
+   "sha": "32c751aaa2ecdc1a987a674139e2fafd9e49ecfe",
+   "date": "2026-12-23T16:55:08+01:00",
+   "subject": "fix(main): answer the controller when fork() fails for a store",
+   "pr": 1150
+  },
+  {
+   "sha": "194f7619a04c2977a1d6c6fa4239ee3667adc4ae",
+   "date": "2026-12-23T16:55:08+01:00",
+   "subject": "fix(go): do not lose the wake-up of a large response",
+   "pr": 1150
+  },
+  {
+   "sha": "38d7c5edd2c7eb295e1b01cd874f69b574aa0afe",
+   "date": "2026-12-23T16:55:08+01:00",
+   "subject": "fix(sockaddr): refuse an IPv4 octet that overflows",
+   "pr": 1150
+  },
+  {
+   "sha": "23c5c2b5e5e531b1953b1c9c41f55a98d31b37cb",
+   "date": "2026-12-23T16:55:08+01:00",
+   "subject": "fix(http): refuse an empty \"chroot\" of a static share",
+   "pr": 1150
+  },
+  {
+   "sha": "01e4482527d36053cd38d24466d29a0bc270191e",
+   "date": "2026-12-23T16:55:08+01:00",
+   "subject": "fix(python): keep the WSGI length limit when start_response() fails",
+   "pr": 1150
+  },
+  {
+   "sha": "e41a0c0e2a97f45c1a2421abc7acbd3de0a5895c",
+   "date": "2026-12-23T16:55:08+01:00",
+   "subject": "fix(python): keep a WebSocket CLOSE apart from an unfinished message",
+   "pr": 1150
+  },
+  {
+   "sha": "3a581973a5c028a2efca2089c5b1a0c683f9cff7",
+   "date": "2026-12-23T16:55:08+01:00",
+   "subject": "fix(python): read the headers of an ASGI response from an iterator once",
+   "pr": 1150
+  },
+  {
+   "sha": "98797d47b7ae69ba1586f1b513ffefe28d411522",
+   "date": "2026-12-23T16:55:08+01:00",
+   "subject": "fix(python): stop a process whose ASGI lifespan has returned",
+   "pr": 1150
+  },
+  {
+   "sha": "30acd189315303f24c51cb66768120d0613e28e7",
+   "date": "2026-12-23T16:55:08+01:00",
+   "subject": "fix(http): compress a static file without mappings",
+   "pr": 1150
+  },
+  {
+   "sha": "1fe43695f8b2fb32f34cc5f368d6ecbcec349933",
+   "date": "2026-12-23T16:55:03+01:00",
+   "subject": "fix(libunit): remove the requests of a context that ends from port lists",
+   "pr": 1149
+  },
+  {
+   "sha": "4e7b973bbf991b66027b49353919c11c5f26cf05",
+   "date": "2026-12-23T16:54:56+01:00",
+   "subject": "fix(main): copy the application name out of the START_PROCESS message",
+   "pr": 1148
+  },
+  {
+   "sha": "3bb87b67c6f35d8d70d5f9807b1640fa6c786979",
+   "date": "2026-12-23T16:54:50+01:00",
+   "subject": "fix(main): reset an ignored SIGCHLD at start",
+   "pr": 1146
+  },
+  {
+   "sha": "7115a2a6b0ac429435fb9a53be77614fab1b22bd",
+   "date": "2026-12-23T16:54:43+01:00",
+   "subject": "fix(router): remove the context ports of a freed application from rt->ports",
+   "pr": 1145
+  },
+  {
+   "sha": "89077a9ba0d3c49742916698c32626ba27b9311f",
+   "date": "2026-12-23T16:54:37+01:00",
+   "subject": "fix(main): exit when a signal meets the start or the exit of a process",
+   "pr": 1144
+  },
+  {
+   "sha": "91d50b8ea6708b8b05492e93188cd7231e960c0c",
+   "date": "2026-12-23T16:54:30+01:00",
+   "subject": "fix(router): bound the time that a stopped idle process blocks requests",
+   "pr": 1143
+  },
+  {
+   "sha": "2f9184cbe9acf08202c7bb76d73c12527c74bdb3",
+   "date": "2026-12-23T16:54:23+01:00",
+   "subject": "Isolation: fix a crash of main with a rootfs and no CAP_SETUID",
+   "pr": 1155
+  },
+  {
+   "sha": "b4efb90d5b81c565cfe326120be8e622934d6158",
+   "date": "2026-12-23T16:54:16+01:00",
+   "subject": "test: allow more mounts in an application than the test made",
+   "pr": 1152
+  },
+  {
+   "sha": "6d5f3cb9c21d6d8fbac26060225a6f99fc05d06a",
+   "date": "2026-12-23T16:54:16+01:00",
+   "subject": "Isolation: follow no symlink for the unmount without a mount namespace",
+   "pr": 1152
+  },
+  {
+   "sha": "b81f319c1e9ce608599faca851b3433434011da4",
+   "date": "2026-12-23T16:54:16+01:00",
+   "subject": "test: find the processes of an application only in the unitd of the test",
+   "pr": 1152
+  },
+  {
+   "sha": "b2fba1b1b7dcc79d8e8d21d47e9c7dc7fda5efd2",
+   "date": "2026-12-23T16:54:16+01:00",
+   "subject": "Isolation: compute the length of a mount destination once",
+   "pr": 1152
+  },
+  {
+   "sha": "bd70852687cc7760dedcb424ed69a723d0b948e5",
+   "date": "2026-12-23T16:54:16+01:00",
+   "subject": "Isolation: start without the mount namespace if the host refuses it",
+   "pr": 1152
+  },
+  {
+   "sha": "05f3d4c2a911aa5b34c314633f7521fbff80eb6b",
+   "date": "2026-12-23T16:54:16+01:00",
+   "subject": "Isolation: correct the error for \"credential\" without \"mount\"",
+   "pr": 1152
+  },
+  {
+   "sha": "f49e5b3760426b7a49054eb5ba107b3abb443530",
+   "date": "2026-12-23T16:54:16+01:00",
+   "subject": "Isolation: no mount namespace when there is nothing to mount",
+   "pr": 1152
+  },
+  {
+   "sha": "73f1139c651cde63a6f8341ccf393f483597e131",
+   "date": "2026-12-23T16:54:16+01:00",
+   "subject": "Isolation: make the mounts of a rootfs in a mount namespace",
+   "pr": 1152
+  },
+  {
+   "sha": "b5748b6cbfe143da40d9507e263ba7d4edbcdb6e",
+   "date": "2026-12-23T16:54:09+01:00",
+   "subject": "fix(router): keep the queue of a restarted application for its requests",
+   "pr": 1136
+  },
+  {
+   "sha": "dceef9efc4cc0f46e00cc509a166f881fa008dc1",
+   "date": "2026-12-23T16:54:05+01:00",
+   "subject": "fix(libunit): do not count a failed segment against the shm limit",
+   "pr": 1142
+  },
+  {
+   "sha": "f759688f7e4bbbd24541ae2f389b1ea9e0745fb4",
+   "date": "2026-12-23T16:53:58+01:00",
+   "subject": "fix(port): keep the socket mark count right after a message with no mark",
+   "pr": 1141
+  },
+  {
+   "sha": "c35dda30a5e78e36afc8785eaf04cdc355e0e9c6",
+   "date": "2026-12-23T16:53:52+01:00",
+   "subject": "fix(python): correct ASGI WebSocket receive() and send() at a disconnect",
+   "pr": 1140
+  },
+  {
+   "sha": "a167b67282b84f56390bc90da7999d4fcc3167a1",
+   "date": "2026-12-23T16:53:45+01:00",
+   "subject": "fix(python): correct ASGI HTTP receive() at the end of a response",
+   "pr": 1139
+  },
+  {
+   "sha": "6b75313cd25c9563915af61a7612dd916dfb76c1",
+   "date": "2026-12-23T16:53:39+01:00",
+   "subject": "controller: send the whole response",
+   "pr": 1113
+  },
+  {
+   "sha": "4f0123ab55e05cbab9f4721e6f04934f804b5cec",
+   "date": "2026-12-23T16:53:33+01:00",
+   "subject": "docker: say when the applications start twice",
+   "pr": 1129
+  },
+  {
+   "sha": "c54d702364873823ae53e40d8e1dbff55de4ff60",
+   "date": "2026-12-23T16:53:33+01:00",
+   "subject": "docker: keep the 1.37.3 order of /docker-entrypoint.d/",
+   "pr": 1129
+  },
+  {
+   "sha": "0020cdd5032512fe3e4a85f6946c21b5d03cd40d",
+   "date": "2026-12-23T16:53:33+01:00",
+   "subject": "docker: document the initial configuration of the images",
+   "pr": 1129
+  },
+  {
+   "sha": "ddb0482e6c148d28a9d4f6d16f42f6a101eb530b",
+   "date": "2026-12-23T16:53:33+01:00",
+   "subject": "docker: warn when several .json files replace each other",
+   "pr": 1129
+  },
+  {
+   "sha": "be6913d7a79e7e16e6c20102c320e59264487cb9",
+   "date": "2026-12-23T16:53:26+01:00",
+   "subject": "docs: correct the abstract socket version and the PHP minimums",
+   "pr": 1134
+  },
+  {
+   "sha": "42d7b1ebb69e8db88a60f5941575ad97abf76455",
+   "date": "2026-12-23T16:53:20+01:00",
+   "subject": "fix(router): end a configuration apply with the task of the engine",
+   "pr": 1137
+  },
+  {
+   "sha": "ed33a344eb0dbc0356917abb6a988a29816f58b1",
+   "date": "2026-12-23T16:53:13+01:00",
+   "subject": "fix(proxy): release the request once when a chunk header fails",
+   "pr": 1132
+  },
+  {
+   "sha": "72f81410a9ed6dc16db59971622eb8c360a4e791",
+   "date": "2026-12-23T16:53:06+01:00",
+   "subject": "fix(sockaddr): keep the \"@\" of an abstract socket in the parsed string",
+   "pr": 1133
+  },
+  {
+   "sha": "0d16765c3c79c93713ccaddb30e64e2d34615a5a",
+   "date": "2026-12-23T16:52:50+01:00",
+   "subject": "Python: ignore the body of an ASGI WebSocket handshake",
+   "pr": 1135
+  },
   {
    "sha": "0ae73b761a21c3f2fb2d778ce8764e4cac8734ae",
    "date": "2026-12-20T23:51:42+01:00",
@@ -724,6 +1307,82 @@
   }
  ],
  "picked": [
+  "93afde8f3c8c1d4a7081090af5fc6bdde0ff6f6a",
+  "084e589160dc4eba4fb0cdac94490de4691fd279",
+  "bb2e3ac372427fd57e511c63aab567c252593ef3",
+  "a929303b8ddda0b5076ab9d9cac197667e5dd884",
+  "5fa571f0c7ca0b1fbb72589ee3ff6efd64f67771",
+  "63c7d05f01f1d5e0b7661e18263041fc0db72975",
+  "5b58919cea2ef30476d8689ffebd3f9270fac8b5",
+  "c04ce52a07309aa93ebef3e26b503a61cf4063fe",
+  "12c43f507f967339646b6203e6341457010fc47a",
+  "20a2e7bb90c9711117b8fc3dc2d79bf17ef45102",
+  "1a05fc4a31e514a8ac3a284caac406c710baf7e2",
+  "9707f658908245fa3928f2eb268415cb5b539064",
+  "372f9f767450f6915ba2a5fae6d962a02b2bfed9",
+  "f1acefb1288bd1a3f7c94561fbb838149087bc86",
+  "723227a946b0940aa2d2d5d4bf3d1c7790885a5e",
+  "5a68dc447dffd654b9ebb2dd26a41f8d18aba281",
+  "91b21f289be5cfd17366f5c5474b5f3709f4e998",
+  "071b72e1cc59d7171cdce27726d3ae1f320ae4f0",
+  "09ad658f3f7d4ad497f872ffba5b2c689ab00aaa",
+  "53020b67c946eb1f1a9546417979586facbd8d45",
+  "10b2c56b4960fd75cde1f1949a294e0acfd110eb",
+  "1c5443c252150c99c7d3db77889343dfe5672b29",
+  "e0feb72b9e0b7c9a18bebc3b397334f0f5e44daa",
+  "3aa9209f635313c3d41171330c561cd9112d4925",
+  "aecb1d413859b304af3e8c83abef211612297a40",
+  "810cb49a448305fb9151a8dd99864ff1de7384ab",
+  "47cdd9a5d7c3ba4c522f97a6af8e1c6217060a10",
+  "1474c5f68a570cd8ff43f1276f41f0cc5ee9188e",
+  "0969c51107e096ba9d9034a0a8bbca2ffc7c462f",
+  "42ad8ef45b6e017c8ed8ee23955ab6afeec3c733",
+  "a274a07618ddcacf1b54be82a57586f28a0c6642",
+  "71e115bd445664062192be64ce2827bfd28bb669",
+  "f95fa2eddbbc690071b519fc228f48cf9e865b74",
+  "7ac52943c1d681e1c7ef5e04ceccd44cadc338ae",
+  "432eff477805e4735ca937106cff444b1489851b",
+  "d119246e01995368a0bdd6b2b5abfa9920861772",
+  "e649a7802afdc44cc46d553554e459bc754a1391",
+  "32c751aaa2ecdc1a987a674139e2fafd9e49ecfe",
+  "194f7619a04c2977a1d6c6fa4239ee3667adc4ae",
+  "38d7c5edd2c7eb295e1b01cd874f69b574aa0afe",
+  "23c5c2b5e5e531b1953b1c9c41f55a98d31b37cb",
+  "01e4482527d36053cd38d24466d29a0bc270191e",
+  "e41a0c0e2a97f45c1a2421abc7acbd3de0a5895c",
+  "3a581973a5c028a2efca2089c5b1a0c683f9cff7",
+  "98797d47b7ae69ba1586f1b513ffefe28d411522",
+  "30acd189315303f24c51cb66768120d0613e28e7",
+  "1fe43695f8b2fb32f34cc5f368d6ecbcec349933",
+  "4e7b973bbf991b66027b49353919c11c5f26cf05",
+  "3bb87b67c6f35d8d70d5f9807b1640fa6c786979",
+  "7115a2a6b0ac429435fb9a53be77614fab1b22bd",
+  "89077a9ba0d3c49742916698c32626ba27b9311f",
+  "91d50b8ea6708b8b05492e93188cd7231e960c0c",
+  "2f9184cbe9acf08202c7bb76d73c12527c74bdb3",
+  "b4efb90d5b81c565cfe326120be8e622934d6158",
+  "6d5f3cb9c21d6d8fbac26060225a6f99fc05d06a",
+  "b81f319c1e9ce608599faca851b3433434011da4",
+  "b2fba1b1b7dcc79d8e8d21d47e9c7dc7fda5efd2",
+  "bd70852687cc7760dedcb424ed69a723d0b948e5",
+  "05f3d4c2a911aa5b34c314633f7521fbff80eb6b",
+  "f49e5b3760426b7a49054eb5ba107b3abb443530",
+  "73f1139c651cde63a6f8341ccf393f483597e131",
+  "b5748b6cbfe143da40d9507e263ba7d4edbcdb6e",
+  "dceef9efc4cc0f46e00cc509a166f881fa008dc1",
+  "f759688f7e4bbbd24541ae2f389b1ea9e0745fb4",
+  "c35dda30a5e78e36afc8785eaf04cdc355e0e9c6",
+  "a167b67282b84f56390bc90da7999d4fcc3167a1",
+  "6b75313cd25c9563915af61a7612dd916dfb76c1",
+  "4f0123ab55e05cbab9f4721e6f04934f804b5cec",
+  "c54d702364873823ae53e40d8e1dbff55de4ff60",
+  "0020cdd5032512fe3e4a85f6946c21b5d03cd40d",
+  "ddb0482e6c148d28a9d4f6d16f42f6a101eb530b",
+  "be6913d7a79e7e16e6c20102c320e59264487cb9",
+  "42d7b1ebb69e8db88a60f5941575ad97abf76455",
+  "ed33a344eb0dbc0356917abb6a988a29816f58b1",
+  "72f81410a9ed6dc16db59971622eb8c360a4e791",
+  "0d16765c3c79c93713ccaddb30e64e2d34615a5a",
   "944a356d54cf30c0f7b2cb7eac9ef832b1e60e3a",
   "afa34e9fe1d111bd5c89191675862d19c968f470",
   "0ae73b761a21c3f2fb2d778ce8764e4cac8734ae",
@@ -1103,6 +1762,14 @@
    "mergeable_state": "unknown",
    "merge_commit_sha": "6c4bd867a17bbed689f7508cfa9d49399bd4c261"
   },
+  "1113": {
+   "title": "controller: send the whole response",
+   "state": "closed",
+   "merged": true,
+   "base": "master",
+   "mergeable_state": "unknown",
+   "merge_commit_sha": "6b75313cd25c9563915af61a7612dd916dfb76c1"
+  },
   "1114": {
    "title": "docker: update the NTS PHP 8.6 base to 8.6.1",
    "state": "closed",
@@ -1126,6 +1793,14 @@
    "base": "master",
    "mergeable_state": "unknown",
    "merge_commit_sha": "8d2a1395b8c9b0e74140500aa3d1cbcc736664b6"
+  },
+  "1120": {
+   "title": "Run unitd without a pid file or control socket, and from a --config file",
+   "state": "open",
+   "merged": false,
+   "base": "master",
+   "mergeable_state": "unstable",
+   "merge_commit_sha": "440cdb70fcf3eed45310e2a396862f063141ab87"
   },
   "1122": {
    "title": "Fix leaks and use-after-free found by the bug hunt (router, controller, Python, libunit, isolation)",
@@ -1185,67 +1860,219 @@
   },
   "1129": {
    "title": "docker: warn when several .json files replace each other; document initial config",
-   "state": "open",
-   "merged": false,
+   "state": "closed",
+   "merged": true,
    "base": "master",
-   "mergeable_state": "clean",
-   "merge_commit_sha": "b66e4a951284e235025c3b96a9008379269e3c63"
+   "mergeable_state": "unknown",
+   "merge_commit_sha": "4f0123ab55e05cbab9f4721e6f04934f804b5cec"
   },
   "1131": {
    "title": "Isolation: unmount what was mounted behind a link in the rootfs",
-   "state": "open",
+   "state": "closed",
    "merged": false,
    "base": "master",
-   "mergeable_state": "clean",
-   "merge_commit_sha": "4ebdc7a4e21d6cafc023f50568bdfdc090fdb82f"
+   "mergeable_state": "unknown",
+   "merge_commit_sha": null
   },
   "1132": {
    "title": "fix(proxy): release the request once when a chunk header fails",
-   "state": "open",
-   "merged": false,
+   "state": "closed",
+   "merged": true,
    "base": "master",
-   "mergeable_state": "clean",
-   "merge_commit_sha": "9cd45990aaa37070319a19f7fdf153e8a681cc66"
+   "mergeable_state": "unknown",
+   "merge_commit_sha": "ed33a344eb0dbc0356917abb6a988a29816f58b1"
   },
   "1133": {
    "title": "fix(sockaddr): keep the \"@\" of an abstract socket in the parsed string",
-   "state": "open",
-   "merged": false,
+   "state": "closed",
+   "merged": true,
    "base": "master",
-   "mergeable_state": "clean",
-   "merge_commit_sha": "d63043fcf67ff1349f4a07c958a6a6200da40656"
+   "mergeable_state": "unknown",
+   "merge_commit_sha": "72f81410a9ed6dc16db59971622eb8c360a4e791"
   },
   "1134": {
    "title": "docs: correct the abstract socket version and the PHP minimums",
-   "state": "open",
-   "merged": false,
+   "state": "closed",
+   "merged": true,
    "base": "master",
-   "mergeable_state": "clean",
-   "merge_commit_sha": "a111d8a97b7efbe5918d824f01b3a9a93e4f9906"
+   "mergeable_state": "unknown",
+   "merge_commit_sha": "be6913d7a79e7e16e6c20102c320e59264487cb9"
   },
   "1135": {
    "title": "Python: ignore the body of an ASGI WebSocket handshake",
-   "state": "open",
-   "merged": false,
+   "state": "closed",
+   "merged": true,
    "base": "master",
-   "mergeable_state": "clean",
-   "merge_commit_sha": "8e30359a920bc98918fecd90b0b558d196279519"
+   "mergeable_state": "unknown",
+   "merge_commit_sha": "0d16765c3c79c93713ccaddb30e64e2d34615a5a"
   },
   "1136": {
    "title": "fix(router): keep the queue of a restarted application for its requests",
-   "state": "open",
-   "merged": false,
+   "state": "closed",
+   "merged": true,
    "base": "master",
-   "mergeable_state": "clean",
-   "merge_commit_sha": "c46214b1b0fef0fe494cb7cbb27f41879caeb25c"
+   "mergeable_state": "unknown",
+   "merge_commit_sha": "b5748b6cbfe143da40d9507e263ba7d4edbcdb6e"
   },
   "1137": {
    "title": "fix(router): end a configuration apply with the task of the engine",
-   "state": "open",
-   "merged": false,
+   "state": "closed",
+   "merged": true,
    "base": "master",
-   "mergeable_state": "clean",
-   "merge_commit_sha": "eb6f004e172a38f1c92cf63250aeea4fe9a305dc"
+   "mergeable_state": "unknown",
+   "merge_commit_sha": "42d7b1ebb69e8db88a60f5941575ad97abf76455"
+  },
+  "1139": {
+   "title": "Python: ASGI HTTP receive() after and around the end of a response",
+   "state": "closed",
+   "merged": true,
+   "base": "master",
+   "mergeable_state": "unknown",
+   "merge_commit_sha": "a167b67282b84f56390bc90da7999d4fcc3167a1"
+  },
+  "1140": {
+   "title": "Python: ASGI WebSocket receive() and send() as in 1.37.3",
+   "state": "closed",
+   "merged": true,
+   "base": "master",
+   "mergeable_state": "unknown",
+   "merge_commit_sha": "c35dda30a5e78e36afc8785eaf04cdc355e0e9c6"
+  },
+  "1141": {
+   "title": "fix(port): keep the socket mark count right after a message with no mark",
+   "state": "closed",
+   "merged": true,
+   "base": "master",
+   "mergeable_state": "unknown",
+   "merge_commit_sha": "f759688f7e4bbbd24541ae2f389b1ea9e0745fb4"
+  },
+  "1142": {
+   "title": "fix(libunit): do not count a failed segment against the shm limit",
+   "state": "closed",
+   "merged": true,
+   "base": "master",
+   "mergeable_state": "unknown",
+   "merge_commit_sha": "dceef9efc4cc0f46e00cc509a166f881fa008dc1"
+  },
+  "1143": {
+   "title": "fix(router): bound the time that a stopped idle process blocks requests",
+   "state": "closed",
+   "merged": true,
+   "base": "master",
+   "mergeable_state": "unknown",
+   "merge_commit_sha": "91d50b8ea6708b8b05492e93188cd7231e960c0c"
+  },
+  "1144": {
+   "title": "fix(main): exit when a signal meets the start or the exit of a process",
+   "state": "closed",
+   "merged": true,
+   "base": "master",
+   "mergeable_state": "unknown",
+   "merge_commit_sha": "89077a9ba0d3c49742916698c32626ba27b9311f"
+  },
+  "1145": {
+   "title": "fix(router): remove the context ports of a freed application from rt->ports",
+   "state": "closed",
+   "merged": true,
+   "base": "master",
+   "mergeable_state": "unknown",
+   "merge_commit_sha": "7115a2a6b0ac429435fb9a53be77614fab1b22bd"
+  },
+  "1146": {
+   "title": "fix(main): reset an ignored SIGCHLD at start",
+   "state": "closed",
+   "merged": true,
+   "base": "master",
+   "mergeable_state": "unknown",
+   "merge_commit_sha": "3bb87b67c6f35d8d70d5f9807b1640fa6c786979"
+  },
+  "1147": {
+   "title": "ci: survive a slow mirror in the dnf jobs",
+   "state": "closed",
+   "merged": true,
+   "base": "master",
+   "mergeable_state": "unknown",
+   "merge_commit_sha": "1a05fc4a31e514a8ac3a284caac406c710baf7e2"
+  },
+  "1148": {
+   "title": "fix(main): copy the application name out of the START_PROCESS message",
+   "state": "closed",
+   "merged": true,
+   "base": "master",
+   "mergeable_state": "unknown",
+   "merge_commit_sha": "4e7b973bbf991b66027b49353919c11c5f26cf05"
+  },
+  "1149": {
+   "title": "fix(libunit): remove the requests of a context that ends from port lists",
+   "state": "closed",
+   "merged": true,
+   "base": "master",
+   "mergeable_state": "unknown",
+   "merge_commit_sha": "1fe43695f8b2fb32f34cc5f368d6ecbcec349933"
+  },
+  "1150": {
+   "title": "fix: eleven bugs in the core, Python and Go for 1.37.4",
+   "state": "closed",
+   "merged": true,
+   "base": "master",
+   "mergeable_state": "unknown",
+   "merge_commit_sha": "47cdd9a5d7c3ba4c522f97a6af8e1c6217060a10"
+  },
+  "1151": {
+   "title": "fix: thirteen bugs in the router, Node.js, Java and the configuration for 1.37.4",
+   "state": "closed",
+   "merged": true,
+   "base": "master",
+   "mergeable_state": "unknown",
+   "merge_commit_sha": "372f9f767450f6915ba2a5fae6d962a02b2bfed9"
+  },
+  "1152": {
+   "title": "Isolation: make the mounts of a rootfs in a mount namespace",
+   "state": "closed",
+   "merged": true,
+   "base": "master",
+   "mergeable_state": "unknown",
+   "merge_commit_sha": "b4efb90d5b81c565cfe326120be8e622934d6158"
+  },
+  "1153": {
+   "title": "fix(app): give worker threads a full stack on musl",
+   "state": "closed",
+   "merged": true,
+   "base": "master",
+   "mergeable_state": "unknown",
+   "merge_commit_sha": "9707f658908245fa3928f2eb268415cb5b539064"
+  },
+  "1155": {
+   "title": "Isolation: fix a crash of main with a rootfs and no CAP_SETUID",
+   "state": "closed",
+   "merged": true,
+   "base": "master",
+   "mergeable_state": "unknown",
+   "merge_commit_sha": "2f9184cbe9acf08202c7bb76d73c12527c74bdb3"
+  },
+  "1162": {
+   "title": "Proxy: fixed $response_header_* in the access log",
+   "state": "closed",
+   "merged": true,
+   "base": "master",
+   "mergeable_state": "unknown",
+   "merge_commit_sha": "20a2e7bb90c9711117b8fc3dc2d79bf17ef45102"
+  },
+  "1165": {
+   "title": "ci: give the module tests 20 minutes instead of 12",
+   "state": "closed",
+   "merged": true,
+   "base": "master",
+   "mergeable_state": "unknown",
+   "merge_commit_sha": "12c43f507f967339646b6203e6341457010fc47a"
+  },
+  "1166": {
+   "title": "Router, proxy, main: seven fixes for 1.37.4",
+   "state": "closed",
+   "merged": true,
+   "base": "master",
+   "mergeable_state": "unknown",
+   "merge_commit_sha": "93afde8f3c8c1d4a7081090af5fc6bdde0ff6f6a"
   }
  }
 }

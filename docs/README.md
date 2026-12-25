@@ -15,7 +15,7 @@ How FreeUnit works, written against the source tree, and how this harness is run
 | [glossary.md](glossary.md) | the vocabulary, including the words that mean something else elsewhere |
 | [release-version-sites.md](release-version-sites.md) | every file that carries the release version, how a bump updates it, what check-version.sh covers, and the version strings a bump must never touch |
 | [otel-retry-config-2026-10-07.md](otel-retry-config-2026-10-07.md) | OTLP export retries after PR 577: what controls them, and a non-blocking design |
-| [bug-statistics.md](bug-statistics.md) | counting bug fixes by month, class and component so that another person gets the same numbers: rules, classes, `tools/bug-stats.py`, the 1.37.4 data |
+| [bug-statistics.md](bug-statistics.md) | counting bug fixes by month, class and component so that another person gets the same numbers: rules, classes, `tools/bug-stats.py`, `tools/bug-history.py`, the 1.37.4 data |
 | [reproducible-builds-plan-2026-10.md](reproducible-builds-plan-2026-10.md) | reproducible builds of FreeUnit: findings and plan. Plan, 2026-10-08. |
 
 ## CI
@@ -33,6 +33,7 @@ How FreeUnit works, written against the source tree, and how this harness is run
 | [host-roles.md](host-roles.md) | which machine does which job: `tools/hosts`, roles from `run/lab.env`, and why host names never live in tracked files |
 | [task-ledger.md](task-ledger.md) | the task ledger: one file per task, `tools/task`, claims, leases, gates, briefs and the Claude Code hooks |
 | [agent-messages.md](agent-messages.md) | the line format of the agent message bus (`tools/inbox`) |
+| [signals.md](signals.md) | fixed signals of pull requests and machines on that bus (`tools/signals`): rules, who answers, several machines |
 | [agent-coordination.md](agent-coordination.md) | how agents coordinate: bus decisions, authority, spending, the harness as shared memory, learning from sessions. Draft. |
 | [agent-tools.md](agent-tools.md) | agy, dsh and OpenCode next to Claude Code and Codex: install state, instruction and skill discovery, scripted use, models and cost, which tool for which job. Draft. |
 | [model-routing.md](model-routing.md) | which LLM gets which job; what may leave Claude (embargoed GHSA, client code). Draft. |

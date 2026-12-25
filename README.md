@@ -28,6 +28,9 @@ git root, so an agent started there gets no harness context.
 a `make validate` target and `tools/validate`, which build, run the C tests and one
 pytest group, and write one JSON verdict.
 
+New to servers? [quests/first-evening](quests/first-evening/README.md) is one evening with
+three small tasks, and it needs only a browser.
+
 ## Layout
 
 | Path | What it is |
@@ -38,6 +41,7 @@ pytest group, and write one JSON verdict.
 | `docs/` | How the server works, and how the harness is run. Index: [docs/README.md](docs/README.md). |
 | `agents/` | Briefs for delegated work, one file per narrow job. Start at [agents/README.md](agents/README.md). |
 | `ci/` | Build environments (`Dockerfile.dev`, `Dockerfile.alpine`) for `make ci-local` and `tools/test-isolated`. |
+| `quests/` | Small guided tasks for newcomers. Start at [quests/first-evening](quests/first-evening/README.md). |
 | `tools/` | Runnable tools. Each script's header comment is its documentation. |
 
 ## Tools
@@ -71,7 +75,8 @@ through OpenCode or OpenRouter ([skill](skills/freeunit-quorum/SKILL.md)).
 libunit and port IPC source for a long-context model ([docs/context-priming.md](docs/context-priming.md)).
 Performance: `tools/bench-engines.sh` (A/B of two builds, noise floor first),
 `tools/bench-release.sh` and `tools/bench-crossover.py` (release A/B with swapped slots),
-`tools/bench-startup.sh` (startup latency), and the perf lab: `tools/perf-job.sh` runs
+`tools/bench-startup.sh` (startup latency), `tools/release-bench.py` (the yes or no before a
+release tag, [docs/perf/release-bench.md](docs/perf/release-bench.md)), and the perf lab: `tools/perf-job.sh` runs
 one job on the lab machine, `tools/perf-compare.py` writes the verdict,
 `tools/perf-bisect.sh` finds the first slower commit ([docs/perf/perf-lab.md](docs/perf/perf-lab.md)).
 
