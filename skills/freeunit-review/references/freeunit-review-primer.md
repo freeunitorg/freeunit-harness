@@ -73,7 +73,8 @@ Known history (do not re-raise fixed items; do check regressions)
   swallowed; setup hangs and run() teardown hangs report once.
 
 Output
-- First line: "Blockers: N, important: N, minor: N" + merge readiness.
+- First line: "Review of <head SHA>, <repo>#<number>".
+- Second line: "Blockers: N, important: N, minor: N" + merge readiness.
 - Each finding: [blocker|important|minor], file:line, quote, what is
   wrong, evidence (command + output), suggested fix, suggested test.
 - Then: untested claims, master conflicts, red CI jobs with cause

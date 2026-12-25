@@ -18,6 +18,7 @@ when the `SKILL.md` sends you there.
 | [`freeunit-security`](../skills/freeunit-security/SKILL.md) | auditing a path, hardening one, or you think you found something |
 | [`freeunit-release`](../skills/freeunit-release/SKILL.md) | cutting a release, or preparing a change for one |
 | [`freeunit-review`](../skills/freeunit-review/SKILL.md) | opening a pull request, or reviewing one |
+| [`freeunit-replies`](../skills/freeunit-replies/SKILL.md) | outside agents have answered, or you write a review job for one |
 | [`freeunit-verify`](../skills/freeunit-verify/SKILL.md) | a check just went green and you're about to trust it |
 
 Handing one of these procedures to another agent instead of running it
