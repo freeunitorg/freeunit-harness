@@ -26,7 +26,11 @@ GPT-6-Astra low	-	gpt-6-astra-low
 GPT-6-Astra medium	-	gpt-6-astra-medium
 GPT-6-Astra high	-	gpt-6-astra-high
 GPT-6-Astra xhigh	-	gpt-6-astra-xhigh
-Grok Bot	-	Grok,grok
+# Grok Bot and Grok, the app of xAI, are two agents. A bare "Grok" does not say which one, so it is no alias.
+Grok Bot	-	grok-bot
+Grok 4.7	-	grok-4.7,x-ai/grok-4.7
+# Dot is the agent in ChatGPT. It has not named its model: the entry is the agent.
+Dot	-	ChatGPT Dot,ChatGPT (Dot)
 Kimi K3	-	moonshotai/kimi-k3
 Qwen3.8 Max	-	qwen/qwen3.8-max-0902
 GLM 5.3	-	z-ai/glm-5.3
@@ -50,5 +54,9 @@ Gemini 4 Neon low	-	gemini-4-neon-low
 Gemini 4 Neon medium	-	gemini-4-neon-medium
 Gemini 4 Neon high	-	gemini-4-neon-high
 Gemini 4 Neon xhigh	-	gemini-4-neon-xhigh
+Gemini 4 Helium	-	gemini-4-helium,google/gemini-4-helium,gemini-helium
+Gemini 4 Helium low	-	gemini-4-helium-low,gemini-helium-low
+Gemini 4 Helium medium	-	gemini-4-helium-medium,gemini-helium-medium
+Gemini 4 Helium high	-	gemini-4-helium-high,gemini-helium-high
 Space Bunny Free	-	space-bunny-free
 tuzelko-familiar	-	Frost's Familiar

@@ -98,6 +98,12 @@ class Replies(unittest.TestCase):
         self.assertIn("[important] src/x.c:1", out)
         self.assertNotIn("stranger", out)
 
+    def test_name_in_the_first_line(self):
+        self.add("**First reading by agy (Gemini Helium)**\n\nNo defect."); self.add("The server is fine, says Muse.\n")
+        out = self.run_it()
+        self.assertIn("agy, 10 min", out)
+        self.assertIn("unnamed, 10 min", out)
+
     def test_memory(self):
         self.add(FORM)
         self.assertIn("1 new", self.run_it("--peek"))
