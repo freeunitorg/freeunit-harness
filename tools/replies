@@ -64,7 +64,7 @@ def author(text, login):
     if login.startswith("chatgpt-codex"): return "Codex"
     trailers = re.findall(r"^Reviewed-by: (.+)$", text, re.M)
     signed = re.findall(r"^\W*(?:posted|generated) by (.+)$", text, re.M | re.I)
-    for part in trailers[-1:] + signed[-1:] + re.findall(r"\A.*\breview\b.*", text, re.I):
+    for part in trailers[-1:] + signed[-1:] + re.findall(r"\A.*\b(?:review|reading)\b.*", text, re.I):
         if m := re.search(NAME, part, re.I): return NAMES[m[1].lower()]
     return "unnamed"
 

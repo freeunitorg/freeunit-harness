@@ -200,7 +200,8 @@ which CI does not have. In public text, name a machine by its role
   push".
 - If the source disagrees with a doc, the source wins and the doc gets fixed.
 - Trailers: `Co-Authored-By: <model>` for the model that wrote the code, and
-  `Reviewed-by: <model>` only for a model whose finding changed the commit.
+  `Reviewed-by: <model>` only for a model whose finding changed the commit. How to write
+  Muse, Dot, Grok and agy: [replies skill](skills/freeunit-replies/SKILL.md).
   Spell the model as `tools/reviewers.txt` does; only the model name is checked
   against it. Ask for the harness that ran the model and write it in parentheses
   only when the answer is complete, name and version
