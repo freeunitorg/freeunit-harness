@@ -101,12 +101,12 @@ if [ "$RESUME" = 1 ]; then
     say "resuming run $RUN_ID"
 else
 # ---- job file -------------------------------------------------------------
-JOB_KEYS='JOB|REV_A|REV_B|PATCH_A|PATCH_B|WORKLOAD|CONNS|DUR|WARM|REPS|RATE|APP_PROCS|PERF|STRACE|STRACE_SEC|STRACE_RATE|NULL_GATE|NULL_LIMIT_PCT|PRIMARY|FUNCS|CONFIGURE_ARGS|CONFIGURE_ARGS_A|CONFIGURE_ARGS_B|ISSUE|EXPECT|FALSIFY|AE'
+JOB_KEYS='JOB|REV_A|REV_B|PATCH_A|PATCH_B|WORKLOAD|CONNS|DUR|WARM|REPS|RATE|APP_PROCS|PERF|STRACE|STRACE_SEC|STRACE_RATE|NULL_GATE|NULL_LIMIT_PCT|PRIMARY|FUNCS|CONFIGURE_ARGS|CONFIGURE_ARGS_A|CONFIGURE_ARGS_B|ISSUE|EXPECT|FALSIFY|AE|HEADERS_FILE'
 # shellcheck disable=SC2034  # written to job.env through getv below
 WORKLOAD=hello CONNS=6 DUR=8 WARM=2 REPS=2 RATE="" APP_PROCS=4 PERF=0 STRACE=0
 # shellcheck disable=SC2034  # as above
 STRACE_SEC=3 STRACE_RATE=2000 NULL_GATE=1 NULL_LIMIT_PCT=5 PRIMARY=server_us FUNCS=""
-CONFIGURE_ARGS="" CONFIGURE_ARGS_A="" CONFIGURE_ARGS_B="" PATCH_A="" PATCH_B="" JOB="" REV_A="" REV_B="" AE=""
+CONFIGURE_ARGS="" CONFIGURE_ARGS_A="" CONFIGURE_ARGS_B="" PATCH_A="" PATCH_B="" JOB="" REV_A="" REV_B="" AE="" HEADERS_FILE=""
 read_kv "$JOBFILE" "$JOB_KEYS"
 [ -n "$JOB" ] && [ -n "$REV_A" ] && [ -n "$REV_B" ] || usage_die "$JOBFILE needs JOB, REV_A and REV_B"
 case "$JOB" in *[!${ALNUM}._-]*) usage_die "JOB may hold only letters, digits, dot, dash, underscore" ;; esac
@@ -131,6 +131,17 @@ done
 case "$AE" in
 *[!${ALNUM}\ ,.\;=*-]*) usage_die "AE may hold only token characters, blanks, commas, dots, semicolons, = and *" ;;
 esac
+if [ -n "$HEADERS_FILE" ]; then
+    case "$HEADERS_FILE" in
+    /*) usage_die "HEADERS_FILE must be relative to the harness root: $HEADERS_FILE" ;;
+    esac
+    hf_src=$HARNESS/$HEADERS_FILE
+    [ -f "$hf_src" ] || usage_die "HEADERS_FILE $HEADERS_FILE not found"
+    hf_n=$(awk 'NF == 0 || /^#/ { next } { n++ } END { print n + 0 }' "$hf_src")
+    [ "$hf_n" -le 64 ] || usage_die "HEADERS_FILE $HEADERS_FILE has $hf_n header lines (limit 64)"
+    hf_bad=$(awk 'NF == 0 || /^#/ { next } index($0, ":") == 0 { print NR; exit }' "$hf_src")
+    [ -z "$hf_bad" ] || usage_die "HEADERS_FILE $HEADERS_FILE:$hf_bad: not Name: value"
+fi
 case "$REPS" in ""|*[!0123456789]*) REPS_OK=0 ;; *) REPS_OK=1 ;; esac
 [ "$REPS_OK" = 1 ] && [ "$REPS" -ge 2 ] && [ $((REPS % 2)) = 0 ] \
     || usage_die "REPS must be even and at least 2: each normal block needs its swapped twin"
@@ -160,12 +171,17 @@ configure A '$(set -- $CONFIGURE_ARGS $CONFIGURE_ARGS_A; printf '%s' "$*")' B '$
 fi
 
 mkdir -p "$LOCAL" || usage_die "cannot create $LOCAL"
+if [ -n "$HEADERS_FILE" ]; then
+    HEADERS_NAME=$(basename "$HEADERS_FILE")
+    cp "$HARNESS/$HEADERS_FILE" "$LOCAL/$HEADERS_NAME" || usage_die "cannot copy HEADERS_FILE $HEADERS_FILE"
+    HEADERS_FILE=$HEADERS_NAME
+fi
 
 # ---- resolved env for the box ---------------------------------------------
 : "${BUILD_JOBS:=8}" "${SHORT_JOB_MIN:=15}" "${IDLE_MAX_PCT:=5}" "${WAIT_MAX_MIN:=30}" "${LEGACY_CLAIM_MAX_H:=72}"
 {
     for k in JOB RUN_ID LAB_WHO EST_MIN REV_A REV_B WORKLOAD CONNS DUR WARM REPS RATE APP_PROCS \
-             PERF STRACE STRACE_SEC STRACE_RATE NULL_GATE NULL_LIMIT_PCT PRIMARY FUNCS CONFIGURE_ARGS CONFIGURE_ARGS_A CONFIGURE_ARGS_B AE \
+             PERF STRACE STRACE_SEC STRACE_RATE NULL_GATE NULL_LIMIT_PCT PRIMARY FUNCS CONFIGURE_ARGS CONFIGURE_ARGS_A CONFIGURE_ARGS_B AE HEADERS_FILE \
              REMOTE_WORKDIR CLAIM_DIR LAB_IMAGE OHA REPO_URL SERVER_CPUS LOAD_CPUS PERF_WINDOW \
              GOVERNOR SHORT_JOB_MIN IDLE_MAX_PCT WAIT_MAX_MIN LEGACY_CLAIM_MAX_H BUILD_JOBS; do
         printf '%s=%s\n' "$k" "$(shq "$(getv "$k")")"

@@ -226,6 +226,11 @@ wait_idle 5
 
 GOV=$(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor 2>/dev/null || echo unknown)
 EPP=$(cat /sys/devices/system/cpu/cpu0/cpufreq/energy_performance_preference 2>/dev/null || echo unknown)
+HDRS_SHA=""
+if [ -n "${HEADERS_FILE:-}" ]; then
+    [ -f "$RUN/$HEADERS_FILE" ] || fail "HEADERS_FILE $HEADERS_FILE missing from run directory"
+    HDRS_SHA=$(sha256sum "$RUN/$HEADERS_FILE" | awk '{print $1}')
+fi
 [ "$GOVERNOR" = require-performance ] && [ "$GOV" != performance ] && fail "governor is $GOV, job requires performance"
 cat > "$RUN/meta.txt" <<EOF
 job=$JOB
@@ -246,6 +251,8 @@ pcre2_jit=$PCRE2_JIT
 phases=$PHASES
 workload=$WORKLOAD
 ae=${AE:-}
+headers_file=${HEADERS_FILE:-}
+headers_sha256=$HDRS_SHA
 conns=$CONNS
 dur_s=$DUR
 warm_s=$WARM
@@ -275,7 +282,7 @@ docker run --rm --name "$CONTAINER" --cap-add PERFMON --cap-add SYS_PTRACE \
     -v "$TA:/t/A:ro" -v "$TB:/t/B:ro" -v "$LAB:/lab:ro" -v "$RUN:/out" -v "$OHA:/usr/local/bin/oha:ro" \
     -e JOB="$JOB" -e PHASES="$PHASES" -e WORKLOAD="$WORKLOAD" -e CONNS="$CONNS" -e DUR="$DUR" \
     -e WARM="$WARM" -e REPS="$REPS" -e RATE="${RATE:-}" -e APP_PROCS="$APP_PROCS" -e PERF="$PERF" \
-    -e STRACE="$STRACE" -e STRACE_SEC="$STRACE_SEC" -e STRACE_RATE="$STRACE_RATE" -e AE="${AE:-}" \
+    -e STRACE="$STRACE" -e STRACE_SEC="$STRACE_SEC" -e STRACE_RATE="$STRACE_RATE" -e AE="${AE:-}" -e HEADERS_FILE="${HEADERS_FILE:-}" \
     -e SERVER_CPUS="$SERVER_CPUS" -e LOAD_CPUS="$LOAD_CPUS" -e DB_CPUS="${DB_CPUS:-}" \
     -e REV_A="$REV_A" -e REV_B="$REV_B" \
     --entrypoint sh "$LAB_IMAGE" -c "sh /lab/cells.sh; s=\$?; chown $(id -u):$(id -g) /out/results.tsv; exit \$s" \

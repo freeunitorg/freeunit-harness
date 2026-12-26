@@ -108,6 +108,9 @@ A job is a `KEY=VALUE` file in `tools/perf-lab/jobs/`. Unknown keys are refused.
 | `PRIMARY` | server_us | the metric in the one-line verdict |
 | `FUNCS`, `CONFIGURE_ARGS` | | `binary:symbol` list for function sizes; extra `./configure` arguments for both sides |
 | `CONFIGURE_ARGS_A`, `CONFIGURE_ARGS_B` | | appended to `CONFIGURE_ARGS` for that side only, for example `CONFIGURE_ARGS_B=--regex-jit`. One SHA built two ways gets two trees and two phases. Letters, digits, blanks and `, . = / _ + -` only |
+| `HEADERS_FILE` | | path relative to the harness root to a text file with one `Name: value` request header per line; empty lines and lines that start with `#` are skipped, at most 64 header lines |
+
+`HEADERS_FILE` adds request headers without changing the workload. `tools/perf-job.sh` copies the file into the run directory; `cells.sh` sends each header line with its own `-H` to every `oha` request (the `AE` key still adds its `Accept-Encoding` header), and for `py-wsgi-len` and `py-wsgi-threads` checks once before the cells that the headers reach the WSGI app. `meta.txt` records `headers_file` and `headers_sha256`.
 
 A cell is one fresh unitd, a warm-up, then oha `-z DUR -w` (`-w` waits for in-flight requests; without it oha
 counts one "aborted due to deadline" per connection, which the first smoke recorded as failures). A block is 8
