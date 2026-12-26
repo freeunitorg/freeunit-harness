@@ -70,10 +70,6 @@ def say(text):
     print(time.strftime("%H:%M:%S"), text, flush=True)
 
 
-def stop_on_signal(signum, _frame):
-    raise SystemExit(128 + signum)
-
-
 # ---- the host: lock, quiet, source ----------------------------------------
 
 def busy_percent(seconds=5):
@@ -520,9 +516,10 @@ def inner(job, path, root):
 def main():
     path = os.path.abspath(sys.argv[1])
     job = json.loads(read(path))
-    root = job["dir"]
+    root = os.path.realpath(job["dir"])
     for s in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
-        signal.signal(s, stop_on_signal)
+        if signal.getsignal(s) != signal.SIG_IGN:  # keep what nohup set
+            signal.signal(s, bench_slot.quit_once)
     os.environ["LC_ALL"] = "C"
     if "--inner" in sys.argv:
         return inner(job, path, root)
@@ -530,7 +527,8 @@ def main():
     if siblings and job["load_cpu"] in re.split("[,-]", siblings.strip()):
         say("the server core and the load core are one physical core: %s" % siblings.strip())
         return 1
-    with bench_slot.lock(job["owner"], job["wait"] / 60, root,
+    trees = ":".join(f"{root}/{d}" for d in ("a1", "a2", "b1", "w"))
+    with bench_slot.lock(job["owner"], job["wait"] / 60, trees,
                          job=os.path.basename(root)):
         job["todo"] = fetch(job, root)
         with open(path, "w") as f:

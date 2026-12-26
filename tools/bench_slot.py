@@ -30,8 +30,9 @@ git checkout. Nothing with a mount point below it is deleted.
 clean only lists what would go; --apply deletes it.
 
 The tool also owns two names in DIR: work, for the job, and .bench-slot-trash.
-init refuses a directory that already has one of them, and a work directory
-without the mark .work-job is never deleted.
+init refuses a directory that already has one of them. While a job runs, the
+file .work-job names the directory that the tool made; any other work is never
+deleted.
 
   --quota   what the whole of DIR may take
   --floor   free space that must stay on the file system
@@ -71,7 +72,7 @@ import time
 LOCK = os.environ.get("BENCH_LOCK") or "/tmp/fu-bench.lock"
 CONFIG = "bench-root.json"
 TRASH = ".bench-slot-trash"
-MARK = ".work-job"  # beside work: this tool made that directory
+MARK = ".work-job"  # beside work while a job has it: the identity of that directory
 NO_ROOM, BUSY, STOPPED = 74, 75, 76
 RULES = [
     {"path": "jobs/*", "kind": "result", "days": 14},
@@ -124,8 +125,24 @@ def mounted(path):
 
 
 def has_checkout(path):
-    """True when path or a directory below it is a git checkout. Links are not followed."""
-    return any(".git" in dirs or ".git" in files for _, dirs, files in os.walk(path))
+    """True when path or a directory below it is, or may be, a git checkout. Links are not followed."""
+    unread = []
+    return any(".git" in dirs or ".git" in files
+               for _, dirs, files in os.walk(path, onerror=unread.append)) or bool(unread)
+
+
+def identity(path):
+    with contextlib.suppress(OSError):
+        s = os.lstat(path)
+        return f"{s.st_dev}:{s.st_ino}"
+    return ""
+
+
+def quit_once(signum, _frame):
+    """Exit on a signal. A second one must not cut the clean-up and free the lock."""
+    for s in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+        signal.signal(s, signal.SIG_IGN)
+    raise SystemExit(128 + signum)
 
 
 def alive(pid):
@@ -150,8 +167,16 @@ def descendants(top):
         found |= more
 
 
+def ancestors():
+    found, p = set(), os.getpid()
+    while p > 1 and p not in found and (s := stat(p)):
+        found.add(p)
+        p = s[0]
+    return found
+
+
 def users_of(directory):
-    """Processes that run a program from directory or stand in it.
+    """Processes that run a program from directory or stand in it, never one of our callers.
 
     The environment is no proof: unitd writes its title over it.
     """
@@ -161,7 +186,7 @@ def users_of(directory):
             with contextlib.suppress(OSError):
                 if (os.readlink(f"/proc/{p}/{link}") + "/").startswith(directory + "/"):
                     found.add(int(p))
-    return found - {os.getpid()}
+    return found - ancestors()
 
 
 def stop(find):
@@ -217,11 +242,14 @@ def guard():
     """Two waiters must not take over the same lock one after the other."""
     path = LOCK + ".guard"
     try:
-        fd = os.open(path, os.O_RDWR)
+        fd = os.open(path, os.O_RDONLY)  # flock needs no write access, and another user made it
     except FileNotFoundError:
-        fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o666)
-        with contextlib.suppress(OSError):
-            os.chmod(path, 0o666)
+        try:
+            fd = os.open(path, os.O_RDONLY | os.O_CREAT, 0o666)
+            with contextlib.suppress(OSError):
+                os.chmod(path, 0o666)
+        except PermissionError:  # another user made it in between
+            fd = os.open(path, os.O_RDONLY)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX)
         yield
@@ -242,6 +270,8 @@ def foreign_claim(claims):
                     return name
                 continue
             c = dict(x.split("=", 1) for x in read(path).splitlines() if "=" in x)
+            if c.get("boot") and abandoned(c):
+                continue  # ours, of a job that is gone
             expires = c.get("expires", "")
             if (c.get("format") == "perflab-1" and expires.isdigit()
                     and time.time() > int(expires) + 600 and not alive(c.get("pid", ""))):
@@ -273,8 +303,11 @@ def try_lock(owner, job_dir, claims, job):
                     os.unlink(h["claim"])
             if h.get("job"):
                 remove_containers(h["job"])
-            if os.path.isabs(h.get("dir", "")):
-                n = stop(lambda: users_of(h["dir"]))
+            if h.get("container") and shutil.which("docker"):
+                sp.run(["docker", "rm", "-f", h["container"]], stdout=sp.DEVNULL, stderr=sp.DEVNULL, timeout=120)
+            dirs = [d for d in h.get("dir", "").split(":") if os.path.isabs(d)]
+            if dirs:
+                n = stop(lambda: set().union(*map(users_of, dirs)))
                 if n:
                     say(f"stopped {n} processes that it left")
         if foreign_claim(claims):
@@ -293,8 +326,10 @@ def try_lock(owner, job_dir, claims, job):
             with open(LOCK + "/owner", "w") as f:
                 f.write("%s %s\n" % (owner, time.strftime("%Y-%m-%d %H:%M:%S %Z")))
             if claim:
+                now = int(time.time())
                 with open(claim, "w") as f:
-                    f.write(f"who={owner}\npid={os.getpid()}\nstarted={int(time.time())}\n")
+                    f.write(f"format=perflab-1\nwho={owner}\npid={os.getpid()}\nstarted={now}\n"
+                            f"expires={now}\nstart={me['start']}\nboot={me['boot']}\n")
         except BaseException:
             shutil.rmtree(LOCK, ignore_errors=True)  # a lock with no holder stays for ever
             raise
@@ -399,7 +434,9 @@ class Root:
                         elif now - os.lstat(done).st_mtime < days * 86400:
                             keep = f"younger than {days} days"
                     out.append((p, kind, disk_use(p), changed, keep))
-        return out
+        kept = [e[0] for e in out if e[4]]
+        return [(*e[:4], e[4] or ("holds an entry that must stay"
+                                  if any(k.startswith(e[0] + "/") for k in kept) else "")) for e in out]
 
     def plan(self, need):
         """What to delete so that need more bytes fit. Returns (list, room missing)."""
@@ -439,8 +476,9 @@ class Root:
         def writable(function, path, _):  # Go makes its module cache read-only
             with contextlib.suppress(OSError):
                 for p in (os.path.dirname(path), path):
-                    # the parent of the trash is the root: not ours to change; a link points elsewhere
-                    if p.startswith(trash) and not os.path.islink(p):
+                    # the parent of the trash is the root: not ours to change. Directories only: a link
+                    # points elsewhere, and a file can have a second name outside.
+                    if p.startswith(trash) and stat_module.S_ISDIR(os.lstat(p).st_mode):
                         os.chmod(p, 0o700)
                 if function in (os.unlink, os.rmdir):
                     function(path)  # others need more arguments; the next pass does them
@@ -458,11 +496,13 @@ class Root:
         """Call it with the lock held."""
         work, mark = self.dir + "/work", f"{self.dir}/{MARK}"
         if os.path.lexists(work):  # of a job that was killed
-            if not os.path.exists(mark):
+            if read(mark) != identity(work):
                 raise Refused(f"{work} was not made by this tool; move it away")
             self.delete((work, "cache", disk_use(work)))
             if os.path.lexists(work):
                 raise Refused(f"cannot delete {work}; unmount what is below it")
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(mark)
         self.empty_trash()
         gone, missing = self.plan(need)
         for e in gone:
@@ -496,6 +536,11 @@ def cmd_init(a):
 
 def cmd_status(a):
     root = Root(a.root)
+    h = holder()
+    if os.path.isdir(LOCK) and not abandoned(h):
+        print("lock: " + (read(LOCK + "/owner").strip() or "held"))
+        print("a job runs: the disk is not read, a walk would disturb it")
+        return 0
     entries = root.entries()
     known = {e[0] for e in entries}
     print(f"{root.dir}: {human(disk_use(root.dir))} of {human(root.quota)}, "
@@ -508,7 +553,7 @@ def cmd_status(a):
     for name in sorted(os.listdir(root.dir)):
         p = f"{root.dir}/{name}"
         if name == "work":
-            why = "of a killed job" if os.path.exists(f"{root.dir}/{MARK}") else "not made by this tool"
+            why = "of a job" if read(f"{root.dir}/{MARK}") == identity(p) else "not made by this tool"
             print("%8s  %-10s  %-6s  %s  (%s)" % (human(disk_use(p)), "", "work", p, why))
         elif name not in (CONFIG, TRASH, MARK) and not any((k + "/").startswith(p + "/") for k in known):
             print("%8s  %-10s  %-6s  %s" % (human(disk_use(p)), "", "other", p))
@@ -540,9 +585,9 @@ def cmd_run(a):
     ctypes.CDLL(None).prctl(36, 1, 0, 0, 0)  # PR_SET_CHILD_SUBREAPER: daemons stay ours
     with lock(a.owner, a.wait, work, root.claims, job):
         root.make_room(a.need)
-        with open(f"{root.dir}/{MARK}", "w"):
-            pass
         os.makedirs(work)
+        with open(f"{root.dir}/{MARK}", "w") as f:
+            f.write(identity(work))
         os.makedirs(place + "/out")
         env = {**os.environ, "BENCH_JOB": job, "BENCH_WORK": work,
                "BENCH_OUT": place + "/out"}
@@ -587,6 +632,9 @@ def cmd_run(a):
                 say(f"stopped {n} processes that the job left")
             remove_containers(job)
             root.delete((work, "cache", disk_use(work)))
+            if not os.path.lexists(work):
+                with contextlib.suppress(FileNotFoundError):
+                    os.unlink(f"{root.dir}/{MARK}")
             root.empty_trash()
             if reason:
                 say("job stopped: " + reason[0])
@@ -616,12 +664,16 @@ def on_role(role, args):
         raise Refused("cannot reach the host of the role " + role)
     q = shlex.quote
     # sh -c '...; echo' and not a plain &, so that the exit code is on disk.
-    inner = f"python3 {q(d)}/slot {shlex.join(args)}; echo $? >{q(d)}/exit"
-    ssh(f"nohup sh -c {q(inner)} >{q(d)}/log 2>&1 </dev/null &")
+    inner = f"echo $$ >{q(d)}/pid; python3 {q(d)}/slot {shlex.join(args)}; echo $? >{q(d)}/exit"
+    if ssh(f"nohup sh -c {q(inner)} >{q(d)}/log 2>&1 </dev/null &").returncode:
+        raise Refused("cannot start the job on the host of the role " + role)
     seen, failed, pause = 0, 0, 1
     while True:
-        r = ssh(f"e=$(cat {q(d)}/exit 2>/dev/null); tail -c +{seen + 1} {q(d)}/log; "
-                "printf '\\001%s' \"$e\"")
+        r = ssh(f"e=$(cat {q(d)}/exit 2>/dev/null); if [ -z \"$e\" ]; then "
+                f"if [ ! -d {q(d)} ]; then e=gone; "
+                f"elif [ -f {q(d)}/pid ] && ! kill -0 \"$(cat {q(d)}/pid)\" 2>/dev/null; then "
+                f"e=$(cat {q(d)}/exit 2>/dev/null); e=${{e:-gone}}; fi; fi; "
+                f"tail -c +{seen + 1} {q(d)}/log 2>/dev/null; printf '\\001%s' \"$e\"")
         text, mark, code = r.stdout.rpartition(b"\1")
         if r.returncode or not mark:
             failed += 1
@@ -634,6 +686,9 @@ def on_role(role, args):
             seen += len(text)
             sys.stdout.buffer.write(text)
             sys.stdout.flush()
+            if code.strip() == b"gone":
+                say(f"the job on the host is gone without an exit code; its log was {d}/log")
+                return 1
             if code.strip():
                 ssh(f"rm -rf {q(d)}")
                 return int(code)
@@ -669,7 +724,7 @@ def main():
         a.command = a.command[1:]
     for s in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
         if signal.getsignal(s) != signal.SIG_IGN:  # keep what nohup set
-            signal.signal(s, lambda n, _: sys.exit(128 + n))
+            signal.signal(s, quit_once)
     try:
         return {"init": cmd_init, "status": cmd_status, "clean": cmd_clean, "run": cmd_run}[a.verb](a)
     except Refused as e:

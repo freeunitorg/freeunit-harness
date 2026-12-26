@@ -63,7 +63,7 @@ other_claims() {
 
 drop_dead_lock() {  # a lock of a dead shell job; bench_slot.py takes over its own (job=)
     [ -d "$1" ] && [ -f "$1/holder" ] || return 0
-    [ -e "$1.guard" ] || (: > "$1.guard") 2>/dev/null
+    [ -e "$1.guard" ] || (umask 0; : > "$1.guard") 2>/dev/null
     [ -r "$1.guard" ] || return 0
     (
         flock -w 10 8 || exit 0
@@ -73,6 +73,12 @@ drop_dead_lock() {  # a lock of a dead shell job; bench_slot.py takes over its o
         [ -n "$dl_p" ] && [ -n "$dl_s" ] && [ -n "$dl_b" ] || exit 0
         [ "$dl_b" = "$(cat /proc/sys/kernel/random/boot_id)" ] \
             && [ "$(sed "s/.*) //" "/proc/$dl_p/stat" 2>/dev/null | cut -d" " -f20)" = "$dl_s" ] && exit 0
+        dl_c=$(sed -n "s/^container=//p" "$1/holder")
+        if [ -n "$dl_c" ]; then  # keep the lock while that container may still measure
+            docker rm -f "$dl_c" >/dev/null 2>&1
+            dl_l=$(docker ps -aq --filter "name=^$dl_c\$") || exit 0
+            [ -z "$dl_l" ] || exit 0
+        fi
         mv "$1" "$1.old-$$" 2>/dev/null && rm -rf "$1.old-$$"
     ) 8< "$1.guard"
     return 0
@@ -139,8 +145,8 @@ other_claims   # under the lock only claims are rechecked; CPU was checked just 
 mkdir "$BENCH_LOCK" 2>/dev/null || busy_exit "locked by: $(cat "$BENCH_LOCK/owner" 2>/dev/null)"
 HOLD=1
 printf '%s\n' "perf-job $JOB of $LAB_WHO, $(date '+%F %T %Z')" > "$BENCH_LOCK/owner"
-printf 'pid=%s\nstart=%s\nboot=%s\nowner=%s\n' "$$" "$(sed 's/.*) //' /proc/$$/stat | cut -d' ' -f20)" \
-    "$(cat /proc/sys/kernel/random/boot_id)" "perf-job $JOB" > "$BENCH_LOCK/holder"
+printf 'pid=%s\nstart=%s\nboot=%s\nowner=%s\ncontainer=%s\n' "$$" "$(sed 's/.*) //' /proc/$$/stat | cut -d' ' -f20)" \
+    "$(cat /proc/sys/kernel/random/boot_id)" "perf-job $JOB" "perflab-$RUN_ID" > "$BENCH_LOCK/holder"
 cat > "$CLAIM" <<EOF
 format=perflab-1
 who=$LAB_WHO

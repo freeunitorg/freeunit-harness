@@ -70,7 +70,7 @@ q() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }   # quote for
 # shellcheck disable=SC2016  # the remote shell expands it
 OTHER_CLAIMS='drop_dead_lock() {  # a lock of a dead shell job; bench_slot.py takes over its own (job=)
     [ -d "$1" ] && [ -f "$1/holder" ] || return 0
-    [ -e "$1.guard" ] || (: > "$1.guard") 2>/dev/null
+    [ -e "$1.guard" ] || (umask 0; : > "$1.guard") 2>/dev/null
     [ -r "$1.guard" ] || return 0
     (
         flock -w 10 8 || exit 0
@@ -80,6 +80,12 @@ OTHER_CLAIMS='drop_dead_lock() {  # a lock of a dead shell job; bench_slot.py ta
         [ -n "$dl_p" ] && [ -n "$dl_s" ] && [ -n "$dl_b" ] || exit 0
         [ "$dl_b" = "$(cat /proc/sys/kernel/random/boot_id)" ] \
             && [ "$(sed "s/.*) //" "/proc/$dl_p/stat" 2>/dev/null | cut -d" " -f20)" = "$dl_s" ] && exit 0
+        dl_c=$(sed -n "s/^container=//p" "$1/holder")
+        if [ -n "$dl_c" ]; then  # keep the lock while that container may still measure
+            docker rm -f "$dl_c" >/dev/null 2>&1
+            dl_l=$(docker ps -aq --filter "name=^$dl_c\$") || exit 0
+            [ -z "$dl_l" ] || exit 0
+        fi
         mv "$1" "$1.old-$$" 2>/dev/null && rm -rf "$1.old-$$"
     ) 8< "$1.guard"
     return 0

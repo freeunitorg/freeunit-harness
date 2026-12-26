@@ -246,6 +246,47 @@ class BenchSlot(unittest.TestCase):
             self.assertEqual(r.returncode, 2, r.stdout)
         self.assertTrue(os.path.exists(self.root + "/work/data"))
 
+    def test_work_made_after_a_job_is_not_deleted(self):
+        self.assertEqual(self.run_job("true").returncode, 0)
+        self.put("work", 0)
+        self.assertEqual(self.run_job("true").returncode, 2)
+        self.assertTrue(os.path.exists(self.root + "/work/data"))
+
+    def test_second_signal_does_not_free_the_lock_early(self):
+        p = self.start(f"trap '' TERM; echo $$ >{self.tmp}/pid; while :; do sleep 1; done")
+        self.until(lambda: os.path.exists(self.tmp + "/pid") and self.pid())
+        p.send_signal(signal.SIGTERM)
+        time.sleep(1)
+        p.send_signal(signal.SIGTERM)
+        p.wait(30)
+        self.assertTrue(self.gone(self.pid()))
+        self.assertEqual(self.works(), [])
+
+    def test_kept_result_keeps_its_parent(self):
+        self.rules({"path": "trees/*", "kind": "cache"},
+                   {"path": "trees/*/results", "kind": "result", "days": 14})
+        self.put("trees/a/results", 0)
+        self.put("trees/a", 45)
+        self.assertEqual(self.run_job("true", "--need", "15M").returncode, 74)
+        self.assertTrue(os.path.exists(self.root + "/trees/a/results/data"))
+
+    def test_own_claim_of_a_dead_job_is_stale(self):
+        claims = self.tmp + "/claims"
+        os.mkdir(claims)
+        with open(self.root + "/bench-root.json", "w") as f:
+            json.dump({"quota": "50M", "floor": "1M", "claims": claims, "rules": []}, f)
+        with open(claims + "/CLAIMED-bench-slot-1", "w") as f:
+            f.write("format=perflab-1\npid=999999999\nstart=1\nboot=x\nexpires=9999999999\n")
+        self.assertEqual(self.run_job("true").returncode, 0)
+
+    def test_shell_kits_drop_a_dead_lock_the_same_way(self):
+        def func(path):
+            with open(os.path.join(os.path.dirname(TOOL), path)) as f:
+                t = f.read()
+            i = t.index("drop_dead_lock() {")
+            return t[i:t.index("\n}\n", i)]
+        self.assertEqual(func("perf-lab/remote.sh"), func("perf-lab/scaling/run.sh"))
+
     def test_nested_checkout_stays(self):
         self.rules({"path": "trees/*", "kind": "cache"})
         self.put("trees/grp/repo/.git", 0)
