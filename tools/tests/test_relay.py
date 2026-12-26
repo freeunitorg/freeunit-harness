@@ -44,6 +44,15 @@ class RelayTest(unittest.TestCase):
         if not os.path.exists(self.posts): return []
         with open(self.posts) as f: return [json.loads(l)["body"] for l in f if l.strip()]
 
+    def test_a_fault_of_the_lab_closes_no_request(self):
+        with open(self.perf, "w") as f: f.write("#!/bin/sh\nexit 78\n")
+        job = "perf-request: j1\r\n```job\r\nJOB=j1\r\nREV_A=%s\r\nREV_B=%s\r\n```" % ("a" * 40, "b" * 40)
+        self.comments(c(1, "andypost", job))
+        r = self.relay("perf", "o/r#1", "--run")
+        self.assertEqual(r.returncode, 1, r.stderr)
+        self.assertIn("nothing posted", r.stderr)
+        self.assertEqual(self.posted(), [])
+
     def test_usage_errors_exit_2(self):
         for args in ([], ["pull"], ["pull", "x"], ["bogus", "o/r#1"], ["post", "o/r#1"], ["post", "o/r#1", "hello"],
                      ["perf", "o/r#1", "--go"], ["state", "o/r#1", "x"]):

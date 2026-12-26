@@ -28,7 +28,7 @@ WORDS = ("claim", "takeover", "done", "perf-request", "perf-claim", "perf-result
 PROTO = re.compile(r"^[ \t]*(" + "|".join(WORDS) + r"):[ \t]+(.+?)[ \t\r]*$", re.M)
 QUOTED = re.compile(r"^[ \t]*```.*?^[ \t]*```[^\n]*$", re.M | re.S)  # a fenced block holds no protocol line
 SEP = re.compile(r"\s+(?:—|--)\s+")
-FENCE = re.compile(r"```job\n(.*?)```", re.S)
+FENCE = re.compile(r"```job[ \t]*\r?\n(.*?)```", re.S)
 BUS_KIND = {"claim": "claim", "takeover": "claim", "perf-claim": "claim", "perf-request": "request", "done": "fact", "perf-result": "fact"}
 # The job keys a remote request may set. PATCH_*, CONFIGURE_ARGS* and AE are local-only: they name files or flags.
 JOB_KEYS = ("JOB REV_A REV_B WORKLOAD CONNS DUR WARM REPS RATE APP_PROCS PERF STRACE STRACE_SEC STRACE_RATE "
@@ -170,7 +170,10 @@ def open_requests(cs):
     """Perf requests from trusted logins with no later perf-claim or perf-result for the same job. Only a trusted
     login, a maintainer or the login of this lab closes one: the issue is public."""
     ok, reqs, closed = trusted(), {}, set()
-    closers = ok | maintainers() | {json.loads(gh("user"))["login"]}
+    closers = ok | maintainers()
+    try: closers.add(json.loads(gh("user"))["login"])
+    except Refused:                                      # a token without the user scope: the list still works
+        print("relay: the lab's own login is unknown; name it in RELAY_TRUSTED", file=sys.stderr)
     for l in lines(cs):
         if l["word"] == "perf-request" and l["login"] in ok: reqs.setdefault(l["item"], l)
         elif l["word"] in ("perf-claim", "perf-result") and l["login"] in closers: closed.add(l["item"])
@@ -188,7 +191,10 @@ def prepare(l):
     tool = os.environ.get("RELAY_PERF_JOB") or os.path.join(HERE, "perf-job.sh")
     chk = subprocess.run([tool, path], env=dict(os.environ, PERF_JOB_CHECK="1"), capture_output=True, text=True)
     if chk.returncode:  # its text can name a local path: it stays here
-        print(chk.stderr.strip()[-300:], file=sys.stderr); refuse("perf-job.sh refused the job")
+        print(chk.stderr.strip()[-300:], file=sys.stderr)
+        if chk.returncode != 2:  # not the job: the request stays open
+            print(f"relay: perf-job.sh failed here (exit {chk.returncode}); nothing posted", file=sys.stderr); sys.exit(1)
+        refuse("perf-job.sh refused the job")
     return job, path, tool
 
 def cmd_perf(t, run):
@@ -201,7 +207,7 @@ def cmd_perf(t, run):
     try:
         job, path, tool = prepare(l)
     except Refused as e:  # say so, or this request stays the oldest open one for ever
-        post(t, f"perf-result: {l['item']} — {agent()} — REFUSED: {e.why}")
+        post(t, f"perf-result: {l['item']} — {agent()} — REFUSED: {e.why}. Post a corrected request with a new job name")
         raise
     lab = os.environ.get("RELAY_LAB", "lab")
     post(t, f"perf-claim: {job} — {agent()} — {lab}")
