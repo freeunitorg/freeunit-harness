@@ -50,6 +50,9 @@ Every command answers `-h` and `--help`: the text goes to stdout, the exit code 
 else happens. This holds for the files directly in `tools/`, and for the installer of the hooks, the gates, the
 scaling kit and the session readers (not yet `opencode.py`). `tools/tests/test_help.py` checks it, also for a command that you add.
 
+`tools/host-pkg/pkg.sh` installs a small program on an Alpine host, with the same commands for each program
+([its README](tools/host-pkg/README.md)).
+
 `tools/test-isolated` runs the pytest suite without colliding with another run. Since
 FreeUnit commit `2149f582` the suite takes `--port N`, which shifts every port it uses,
 so the tool passes `--port` and runs pytest directly. That needs no root, no docker and
