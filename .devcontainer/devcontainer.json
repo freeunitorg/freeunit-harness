@@ -1,0 +1,20 @@
+{
+    "name": "FreeUnit first evening",
+    "image": "mcr.microsoft.com/devcontainers/base:ubuntu",
+    "features": {
+        "ghcr.io/devcontainers/features/docker-in-docker:2": {}
+    },
+    "postCreateCommand": "docker pull ghcr.io/freeunitorg/freeunit:latest-minimal",
+    "forwardPorts": [8080],
+    "portsAttributes": {
+        "8080": {
+            "label": "My page",
+            "onAutoForward": "openBrowser"
+        }
+    },
+    "customizations": {
+        "codespaces": {
+            "openFiles": ["quests/first-evening/README.md"]
+        }
+    }
+}

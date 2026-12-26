@@ -1,0 +1,120 @@
+#!/bin/sh
+# Start FreeUnit in Docker for the first-evening quests.
+#
+#   ./evening start          start FreeUnit with configs/start.json
+#   ./evening apply FILE     send a configuration file to the running FreeUnit
+#   ./evening show           print the configuration that is in use
+#   ./evening stop           stop FreeUnit and remove its container
+#
+# PORT=8081 ./evening start   use another port on this computer
+# IMAGE=...  ./evening start  use another FreeUnit image
+
+set -eu
+
+NAME=freeunit-first-evening
+IMAGE=${IMAGE:-ghcr.io/freeunitorg/freeunit:latest-minimal}
+PORT=${PORT:-8080}
+SOCKET=/var/run/control.unit.sock
+
+cd "$(dirname "$0")"
+
+die() {
+    echo "$*" >&2
+    exit 1
+}
+
+# In the container of the Dockerfile here, Docker starts and stops FreeUnit.
+outside() {
+    [ -z "${EVENING_INSIDE:-}" ] \
+        || die "FreeUnit is already here. Start and stop the container with docker."
+}
+
+running() {
+    [ -z "${EVENING_INSIDE:-}" ] || return 0
+    [ "$(docker inspect -f '{{.State.Running}}' "$NAME" 2>/dev/null)" = true ]
+}
+
+# In the first seconds the image starts FreeUnit once to set itself up, and then
+# again. PID 1 is unitd only from the second start on.
+READY='grep -q unitd /proc/1/comm'
+
+ready() {
+    if [ -n "${EVENING_INSIDE:-}" ]; then
+        sh -c "$READY" 2>/dev/null || return 1
+    else
+        docker exec "$NAME" sh -c "$READY" 2>/dev/null || return 1
+    fi
+    control -f http://localhost/config >/dev/null 2>&1
+}
+
+wait_ready() {
+    tries=0
+    until ready; do
+        tries=$((tries + 1))
+        [ "$tries" -lt 30 ] || die "FreeUnit did not start. Look here: docker logs $NAME"
+        sleep 1
+    done
+}
+
+control() {
+    if [ -n "${EVENING_INSIDE:-}" ]; then
+        curl -sS --unix-socket "$SOCKET" "$@"
+        return
+    fi
+    docker exec -i "$NAME" curl -sS --unix-socket "$SOCKET" "$@"
+}
+
+# Prints the answer of FreeUnit; fails when FreeUnit refused the file.
+apply() {
+    answer=$(control -X PUT --data-binary @- http://localhost/config < "$1")
+    echo "$answer"
+    case $answer in
+        *'"success"'*) ;;
+        *) return 1 ;;
+    esac
+}
+
+start() {
+    outside
+    docker info >/dev/null 2>&1 \
+        || die "Docker does not answer. Start Docker, then try again."
+
+    if running; then
+        die "FreeUnit is already running. Stop it first: ./evening stop"
+    fi
+
+    docker rm -f "$NAME" >/dev/null 2>&1 || true
+
+    # Only this computer can reach the port, and the files are read-only.
+    docker run -d --name "$NAME" -p "127.0.0.1:$PORT:8080" \
+        -v "$PWD:/www:ro" "$IMAGE" >/dev/null
+
+    wait_ready
+    apply configs/start.json
+    echo "FreeUnit is running: http://localhost:$PORT/"
+}
+
+case ${1:-} in
+    start)
+        start
+        ;;
+    apply)
+        [ $# -eq 2 ] || die "Name one file: ./evening apply configs/start.json"
+        [ -f "$2" ] || die "There is no file $2"
+        running || die "FreeUnit is not running. Start it: ./evening start"
+        wait_ready
+        apply "$2"
+        ;;
+    show)
+        running || die "FreeUnit is not running. Start it: ./evening start"
+        control http://localhost/config
+        ;;
+    stop)
+        outside
+        docker rm -f "$NAME" >/dev/null
+        echo "FreeUnit is stopped."
+        ;;
+    *)
+        die "Usage: ./evening start | apply FILE | show | stop"
+        ;;
+esac

@@ -15,6 +15,10 @@ class TrailerTest(unittest.TestCase):
     def problems(self, text):
         return ct.check(text, CANON, ALIAS)
 
+    def test_script_is_executable(self):
+        # Skills run tools/check-trailers.py directly, not through python3.
+        self.assertTrue(os.access(SCRIPT, os.X_OK), SCRIPT)
+
     def test_clean_commit(self):
         msg = "lib: fix\n\nBody.\n\nCo-Authored-By: Claude Opus 5.5 %s\nReviewed-by: Claude Fable 5.1 %s\nReviewed-by: DeepSeek V4.1 Flash\n" % (ADDR, ADDR)
         self.assertEqual(self.problems(msg), [])
@@ -48,6 +52,19 @@ class TrailerTest(unittest.TestCase):
 
     def test_comment_block_with_harness_line(self):
         self.assertEqual(self.problems("Review.\n\nReviewed-by: DeepSeek V4.1 Flash\nHarness: DeepSeek Harness\nTools: bash, read\n"), [])
+        self.assertEqual(self.comment("Review.\n\nReviewed-by: Muse Spark 1.3 (Muse)\nTools: bash, read\n"), [])
+        self.assertIn("spell the key Harness", self.comment("x\n\nReviewed-by: Muse Spark 1.3\nharness: Muse\n")[0])
+        self.assertIn("Harness takes a value", self.comment("x\n\nReviewed-by: Muse Spark 1.3\nHarness:\n")[0])
+        self.assertTrue(any("text after" in q for q in self.comment("x\n\nHarness: Muse\n\nThanks.\n")))
+
+    def test_desk_agents(self):
+        lines = ("Muse Spark 1.3 (Muse)", "Dot", "Grok 4.7", "Grok Bot", "Gemini 4 Helium medium (agy 1.5.32)", "DeepSeek V4.1 Flash (dsh 0.3.0-rc.3)", "Codex")
+        text = "x\n\n" + "".join("Reviewed-by: %s\n" % l for l in lines)
+        self.assertEqual(self.problems(text + "Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>\n"), [])
+        for line in lines:
+            self.assertIn("takes no address", self.problems("x\n\nReviewed-by: %s <noreply@anthropic.com>\n" % line)[0])
+        self.assertIn("unknown model 'Grok'", self.problems("x\n\nReviewed-by: Grok\n")[0])
+        self.assertIn("use 'Gemini 4 Helium medium'", self.problems("x\n\nReviewed-by: gemini-helium-medium\n")[0])
 
     def test_harness_suffix_is_accepted(self):
         self.assertEqual(self.problems("x\n\nReviewed-by: DeepSeek V4.1 Flash (DSH)\n"), [])
@@ -207,6 +224,17 @@ class TrailerTest(unittest.TestCase):
             self.assertIn("takes no address", self.problems("x\n\nReviewed-by: %s %s\n" % (name, ADDR))[0])
         self.assertIn("unknown model", self.problems("x\n\nReviewed-by: GPT-6.3-Astra minimal (codex 0.177.4)\n")[0])
 
+    def test_claude_56_models_own_the_bare_aliases(self):
+        for family in ("Opus", "Sonnet"):
+            name = "Claude %s 5.6" % family
+            for model in (name, "Claude %s 5.5" % family):
+                self.assertEqual(self.problems("x\n\nCo-Authored-By: %s (claude 2.1.354) %s\n" % (model, ADDR)), [], model)
+                self.assertEqual(self.comment("x\n\nReviewed-by: %s (claude 2.1.354)\n" % model), [], model)
+            for alias in (family.lower(), "claude-%s-5-6" % family.lower()):
+                self.assertEqual(self.problems("x\n\nReviewed-by: %s\n" % alias),
+                                 ["line 3: %r is an alias; use %r" % (alias, name)])
+            self.assertIn("unknown model", self.problems("x\n\nReviewed-by: Claude %s 5.7 %s\n" % (family, ADDR))[0])
+
     def test_gemini_4_agy_models_with_and_without_effort(self):
         for trailer in (
             "Reviewed-by: Gemini 4 Hydrogen (agy 1.5.22)",
@@ -241,6 +269,18 @@ class TrailerTest(unittest.TestCase):
             self.problems("x\n\nReviewed-by: Gemini 4 Carbon xhigh (agy 1.5.22)\n"),
             ["line 3: unknown model 'Gemini 4 Carbon xhigh'; add it to tools/reviewers.txt"],
         )
+
+    def test_quoted_signature_and_subject_are_not_trailers(self):
+        # 8aa7072: the body quotes the signature line at the start of a paragraph.
+        msg = ("tools: sign Muse in one line\n\n"
+               "Reviewed-by: Muse Spark 1.3 (Muse), like agy and dsh sign\n"
+               "model (harness).\n\n"
+               "Reviewed-by: Codex\n")
+        self.assertEqual(self.problems(msg), [])
+        # The last paragraph is checked even with prose in it, and so is the
+        # first line of a comment.
+        self.assertIn("unknown model", self.problems("x\n\nReviewed-by: Llama 9\nThanks.\n")[0])
+        self.assertIn("unknown model", self.comment("Reviewed-by: Llama 9\n")[0])
 
     def test_every_list_entry_is_self_consistent(self):
         for key, (name, addr) in CANON.items():

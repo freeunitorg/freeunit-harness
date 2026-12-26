@@ -17,6 +17,20 @@ make test SUDO=sudo                # includes privilege-sensitive cases
 make ctest                         # the C unit-test runner
 ```
 
+To check a hypothesis, run a part of the suite instead:
+
+```bash
+tools/test-part -s src --changed origin/master --list          # what would run
+tools/test-part -s src --ref my-branch --against origin/master --changed origin/master
+tools/test-part -s src test_static.py::test_static_index --repeat 20    # is it flaky?
+```
+
+`--ref` builds the commit in `run/test-part/src` and leaves your checkout alone. The
+result line starts with `PARTIAL`: it is never the check before a merge or a release.
+Exit code 4 means that what ran was green, but a module the tests need was not built:
+the line names it and the reason. On Alpine, PHP needs
+`--module-configure "php --config=php-config85 --lib-path=/usr/lib/php85"`.
+
 Directly: `cd src && python3 -m pytest --print-log test`, and `./build/tests`
 for the C suite (needs `./configure --tests`, see the
 [build skill](../freeunit-build/SKILL.md)).
@@ -41,8 +55,9 @@ passed `--restart`, so its full-drain assertion had never once executed. When
 you find an autouse skip fixture, check whether anything actually supplies its
 condition.
 
-**A new regression test must be shown to fail on the unpatched code.** Build a
-second worktree at the base commit and run the same test there. A test that
+**A new regression test must be shown to fail on the unpatched code.**
+`tools/test-part --ref fix-branch --against <base commit> test_new.py` runs the
+branch's test on both builds. A test that
 passes before and after your fix is testing nothing — and this is the step that
 most often reveals it is asserting the wrong thing.
 

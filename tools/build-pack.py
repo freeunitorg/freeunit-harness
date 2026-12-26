@@ -46,8 +46,11 @@ import re
 import subprocess
 import sys
 
-import tree_sitter as ts
-import tree_sitter_c as tsc
+try:
+    import tree_sitter as ts
+    import tree_sitter_c as tsc
+except ImportError:                    # --help works without them, see main()
+    ts = tsc = None
 
 
 # Headers first (types before code), then port IPC, router, libunit.
@@ -598,6 +601,9 @@ def main():
     g.add_argument("--stats", action="store_true")
     g.add_argument("--index", action="store_true")
     a = ap.parse_args()
+    if ts is None:
+        ap.error("tree-sitter and tree-sitter-c are missing, see the usage at"
+                 " the top of this file")
 
     FILES.extend(p for p in a.extra if p not in FILES)
     sha, files = load(a.repo, a.rev)

@@ -62,7 +62,7 @@ KEY_SED=""
 OK_STATUS="0,1"
 KEEP=0
 
-usage() { sed -n '2,/^set -u/p' "$0" | sed 's/^# \{0,1\}//; $d'; exit 2; }
+usage() { sed -n '2,/^set -u/p' "$0" | sed 's/^# \{0,1\}//; $d'; exit "${1:-2}"; }
 
 # An option without its value is a usage error. Before, "shift 2" with one
 # argument left looped for ever in bash and ended dash and ash at once.
@@ -80,7 +80,7 @@ while [ $# -gt 0 ]; do
         --ok-status)  OK_STATUS="${2:-}"; shift 2 ;;
         --keep)       KEEP=1; shift ;;
         --)           shift; break ;;
-        -h|--help)    usage ;;
+        -h|--help)    usage 0 ;;
         *)            printf '%s\n' "unknown option: $1" >&2; usage ;;
     esac
 done

@@ -215,10 +215,12 @@ python3 tools/perf-compare.py RESULTS.tsv --meta meta.txt --json summary.json --
 `perf-job.sh` runs it and writes `compare.txt` and `summary.json` beside the TSV. Per (phase, cell, metric): the
 delta is the mean of per-block deltas (normal and swapped blocks weigh the same, so the slot-set bias cancels),
 with a Welch standard error per block, `se = sqrt(sum se_k^2) / K`, `df = sum(n_a + n_b - 2)`, 95 percent CI by t.
+Outside the null phase, `se` is `stdev(block deltas) / sqrt(K)` when that is larger (`method` is `welch-spread`), so
+one odd block cannot make a claim.
 Adjacent slot pairs (0,1) (2,3) (4,5) (6,7) (8,9) each hold one A and one B; "cells agree" counts the pairs whose
 sign matches the delta. Verdicts: **CLAIM** when |delta| is over the null band, the CI excludes 0 and at least 3
 of 4 pairs agree; **NO CLAIM** otherwise; **NOISY** when the null band is over `NULL_LIMIT_PCT`; **INVALID** on a
-guard; **PASS** or **NOISY** for a null phase. `summary.json` holds `job`, `run_id`, `primary`, `headline`,
+guard; **NO NULL GATE** when there is no null band, also when the null phase is INVALID; **PASS** or **NOISY** for a null phase. `summary.json` holds `job`, `run_id`, `primary`, `headline`,
 `meta`, and per result `phase cell metric description a_mean b_mean delta_pct ci_low ci_high null_band_pct
 cells_agree cells_total method verdict line b_better`, plus `sizes`.
 

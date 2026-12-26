@@ -48,6 +48,9 @@ worker existed at all before investigating the request path.
 
 ## References
 
+- [`references/long-investigation.md`](references/long-investigation.md) — a bug
+  that takes more than one sitting: the case file, `tools/repro-loop.py`, cores,
+  and when to hand it to a fresh reader.
 - [`references/sanitizers.md`](references/sanitizers.md) — the ASan+UBSan build,
   and the two ways it silently lies to you.
 - [`references/instrumenting.md`](references/instrumenting.md) — why a

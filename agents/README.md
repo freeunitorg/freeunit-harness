@@ -21,9 +21,37 @@ nothing here restates them.
 | [`ci-watcher`](ci-watcher.md) | a run/PR that must reach a terminal state before anything else moves | one conclusion line and the failing jobs |
 | [`adversarial-reviewer`](adversarial-reviewer.md) | a diff or a claim you *want* to be true | findings with `file:line`, plus what it could not verify |
 | [`independent-verifier`](independent-verifier.md) | one specific claim somebody else already "verified" | the claim re-derived from the artifact, or contradicted |
+| [`bug-hunter`](bug-hunter.md) | one slice of C source and one bug class, as one of many ([hunt skill](../skills/freeunit-hunt/SKILL.md)) | at most four candidates, not proven |
+| [`bug-verifier`](bug-verifier.md) | the shortlist of a bug hunt | each candidate reproduced or disproved by a run, with a small patch and a test |
 | [`release-orchestrator`](release-orchestrator.md) | a merge order to hold across many hours and several branch moves | the next exact command, for a human to run |
 | [`remote-builder`](remote-builder.md) | a build, a codegen, or a test run that must happen off this laptop | the artifact, its provenance, and a fidelity check |
 | [`packaging-archaeologist`](packaging-archaeologist.md) | "which distros can build this, and until when" | a table where every cell cites a fetched source |
+
+## Model and effort in Claude Code
+
+Each role file sets `model` and `effort` in its `claude:` block, so a role runs at
+the same level whatever the main session uses. After an edit run `make agents`.
+
+| Role | Model | Effort |
+|---|---|---|
+| `ci-watcher`, `perf-runner` | haiku | medium |
+| `remote-builder`, `packaging-archaeologist` | sonnet | medium |
+| `independent-verifier` | sonnet | high |
+| `adversarial-reviewer` | opus | high |
+| `release-orchestrator` | opus | medium |
+
+These values are a starting estimate, not a measurement of the roles. The
+closest data is one run per level of Sonnet 5.6 on a review (2026-12-22): `high`
+found an effect of the change that `medium` missed.
+
+- A model or an effort given in the Agent call wins over the file. The Fable gate in
+  [`../docs/review-pipeline.md`](../docs/review-pipeline.md) names Fable in the call.
+- Keep `CLAUDE_CODE_EFFORT_LEVEL` unset: it overrides the effort of every agent.
+- An agent with no `effort` on another model than the main session does not take
+  the session's level.
+
+Source: https://code.claude.com/docs/en/sub-agents, section "Choose an effort
+level", read 2026-12-23.
 
 ## Rules that go in every brief
 

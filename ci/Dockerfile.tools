@@ -1,0 +1,126 @@
+# The shared tool images: the same tools for agents, for CI and for the build
+# host. What is in each one, and how to run it: docs/tool-images.md.
+#
+#   --target tools   Python, linters and text tools. Runs the freeunit-model
+#                    tests, `make tools-test`, the shell gate, G5 and G6.
+#   --target model   tools plus a Java runtime and TLC for the TLA+ models.
+#   --target build   tools plus gcc, clang, Rust, ccache and the headers for
+#                    unitd and the Python, Perl and PHP modules. Runs G1 to G7.
+#
+# Ubuntu 26.04 because FreeUnit's CI runs on ubuntu-26.04: the compilers come
+# from the same distribution release. model and build both start from tools, so a
+# host that has one of them shares those layers with the other.
+#
+# These images carry tools, never a build of FreeUnit. Release checks do not
+# use the caches named below.
+
+ARG BASE=ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
+
+# ---------------------------------------------------------------- tools
+FROM ${BASE} AS tools
+
+ARG DEBIAN_FRONTEND=noninteractive
+
+RUN apt-get -y update && apt-get -y install --no-install-recommends \
+        ca-certificates curl git jq make procps \
+        libxml2-utils shellcheck xsltproc \
+        python3 python3-pip \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY tools-requirements.txt /opt/tools-requirements.txt
+
+# --break-system-packages: the image has one Python and no other user of it.
+RUN python3 -m pip install --no-cache-dir --break-system-packages \
+        --only-binary=:all: -r /opt/tools-requirements.txt
+
+# /src is the one place to mount a checkout. cargo reuses its results only when
+# the real path stays the same, so every run must see the tree at one path.
+# git refuses a tree that another user owns, and a bind mount is such a tree.
+RUN git config --system --add safe.directory /src
+WORKDIR /src
+
+# ---------------------------------------------------------------- tlc
+# Builds the TLC jar from source, for the model target only.
+FROM tools AS tlc
+
+ARG DEBIAN_FRONTEND=noninteractive
+
+RUN apt-get -y update && apt-get -y install --no-install-recommends \
+        ant openjdk-25-jdk-headless \
+    && rm -rf /var/lib/apt/lists/*
+
+# TLC 2026.12.16, the revision that formal/README.md of freeunit-model names.
+# The jar is built from source: the v1.8.0 release of tlaplus is a rolling one
+# and its jar is replaced, so no download of it stays the same. Git checks the
+# commit id of what it fetches. To move to a newer TLC, change TLC_REV and check
+# the state counts in formal/README.md again.
+ARG TLC_REV=7c00e6c4f31e587b17fdd8a9a619ddd150d2bd6e
+RUN git init -q /tmp/tlaplus \
+    && git -C /tmp/tlaplus fetch -q --depth 1 https://github.com/tlaplus/tlaplus.git "$TLC_REV" \
+    && git -C /tmp/tlaplus checkout -q FETCH_HEAD \
+    && cd /tmp/tlaplus/tlatools/org.lamport.tlatools \
+    && ant -q -f customBuild.xml compile compile-test dist \
+    && cp dist/tla2tools.jar /opt/tla2tools.jar
+
+# ---------------------------------------------------------------- model
+FROM tools AS model
+
+ARG DEBIAN_FRONTEND=noninteractive
+
+RUN apt-get -y update && apt-get -y install --no-install-recommends \
+        openjdk-25-jre-headless \
+    && rm -rf /var/lib/apt/lists/*
+
+ENV TLA2TOOLS=/opt/tla2tools.jar
+COPY --from=tlc --chmod=0644 /opt/tla2tools.jar /opt/tla2tools.jar
+
+# ---------------------------------------------------------------- build
+FROM tools AS build
+
+ARG DEBIAN_FRONTEND=noninteractive
+
+RUN apt-get -y update && apt-get -y install --no-install-recommends \
+        build-essential ccache cmake pkg-config pahole \
+        clang clang-tools libclang-dev libclang-rt-dev llvm \
+        openssl libssl-dev libpcre2-dev \
+        zlib1g-dev libzstd-dev libbrotli-dev \
+        python3-dev libperl-dev php-dev libphp-embed \
+        apache2-utils \
+    && rm -rf /var/lib/apt/lists/*
+
+# The Rust version of FreeUnit's own images: RUST_VERSION in
+# pkg/docker/template.Dockerfile. Ubuntu's rustc is older than the 1.95 that
+# src/wasm-wasi-component asks for.
+ARG RUST_VERSION=1.95.0
+ARG RUSTUP_VERSION=1.27.1
+ENV RUSTUP_HOME=/usr/local/rustup \
+    CARGO_HOME=/usr/local/cargo \
+    PATH=/usr/local/cargo/bin:$PATH
+RUN set -eu; \
+    case "$(dpkg --print-architecture)" in \
+        amd64) arch=x86_64-unknown-linux-gnu; \
+               sum=6aeece6993e902708983b209d04c0d1dbb14ebb405ddb87def578d41f920f56d ;; \
+        arm64) arch=aarch64-unknown-linux-gnu; \
+               sum=1cffbf51e63e634c746f741de50649bbbcbd9dbe1de363c9ecef64e278dba2b2 ;; \
+        *) echo "unsupported architecture" >&2; exit 1 ;; \
+    esac; \
+    curl -fsSL --retry 3 -o /tmp/rustup-init \
+        "https://static.rust-lang.org/rustup/archive/$RUSTUP_VERSION/$arch/rustup-init"; \
+    echo "$sum  /tmp/rustup-init" | sha256sum -c -; \
+    chmod +x /tmp/rustup-init; \
+    /tmp/rustup-init -y --no-modify-path --profile minimal \
+        --default-toolchain "$RUST_VERSION" --default-host "$arch"; \
+    rm /tmp/rustup-init; \
+    mkdir -p "$CARGO_HOME/registry" "$CARGO_HOME/git"; \
+    chmod -R a+w "$CARGO_HOME"
+
+# ccache stands in for the compilers. Its package links the compilers that exist
+# when its trigger runs, and in one apt run that is before the cc and c++
+# alternatives are set. Unit's configure picks cc, so without a second run of
+# update-ccache-symlinks nothing is cached. The files are in /cache/ccache: mount a
+# volume there to keep them.
+ENV PATH=/usr/lib/ccache:$PATH \
+    CCACHE_DIR=/cache/ccache \
+    CCACHE_MAXSIZE=500M
+RUN update-ccache-symlinks && test -L /usr/lib/ccache/cc \
+    && mkdir -p /cache/ccache && chmod 1777 /cache /cache/ccache

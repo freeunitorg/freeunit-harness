@@ -1,0 +1,31 @@
+{
+ "format": "fu-signals/1",
+ "about": "The fixed signals of tools/signals. topic: a new signal replaces the older one of the same topic. who: who answers it.",
+ "signals": {
+  "opened":         {"topic": "life",  "who": "script",     "text": "in the milestone, open"},
+  "merged":         {"topic": "life",  "who": "script",     "text": "merged"},
+  "closed":         {"topic": "life",  "who": "script",     "text": "closed"},
+  "left-milestone": {"topic": "life",  "who": "script",     "text": "no longer in the milestone"},
+  "pushed":         {"topic": "head",  "who": "script",     "text": "new head, older checks and reviews do not count"},
+  "ci-green":       {"topic": "ci",    "who": "script",     "text": "CI is green"},
+  "ci-red":         {"topic": "ci",    "who": "agent",      "text": "CI failed"},
+  "ci-stuck":       {"topic": "ci",    "who": "agent",      "text": "CI ended without a result"},
+  "review-clean":   {"topic": "review","who": "script",     "text": "review without a blocker"},
+  "review-blocker": {"topic": "review","who": "agent",      "text": "review with a blocker"},
+  "review-new":     {"topic": "review","who": "agent",      "text": "review without a written verdict, read it"},
+  "review-wanted":  {"topic": "ask",   "who": "agent",      "text": "all else is done, a review of this head is wanted"},
+  "conflict":       {"topic": "merge", "who": "agent",      "text": "conflict with the base branch"},
+  "conflict-gone":  {"topic": "merge", "who": "script",     "text": "no conflict any more"},
+  "ready":          {"topic": "ready", "who": "maintainer", "text": "ready to merge"},
+  "not-ready":      {"topic": "ready", "who": "script",     "text": "no longer ready to merge"},
+  "released":       {"topic": "tag",   "who": "script",     "text": "the release is out"},
+  "busy":           {"topic": "lock",  "who": "script",     "text": "busy"},
+  "free":           {"topic": "lock",  "who": "script",     "text": "free"},
+  "job-done":       {"topic": "job",   "who": "agent",      "text": "a job ended, read its result"},
+  "job-failed":     {"topic": "job",   "who": "agent",      "text": "a job failed"},
+  "disk-low":       {"topic": "disk",  "who": "agent",      "text": "less free disk than its floor"},
+  "disk-ok":        {"topic": "disk",  "who": "script",     "text": "enough free disk again"},
+  "budget-out":     {"topic": "budget","who": "maintainer", "text": "the spending limit is reached"},
+  "budget-ok":      {"topic": "budget","who": "script",     "text": "there is money again"}
+ }
+}

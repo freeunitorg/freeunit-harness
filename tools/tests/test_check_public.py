@@ -183,6 +183,22 @@ class ScopeTests(Base):
         self.assertTrue(any(l.endswith(":f.txt") for l in labels), out)
         self.assertTrue(any(l.endswith(":message") for l in labels), out)
 
+    def test_history_message_without_a_newline_ends_there(self):
+        # A squash merge of GitHub can leave such a message. Before, the diffs of older commits were then read as
+        # one message, and the fixtures in them were reported.
+        def commit(*parent):
+            tree = subprocess.run(["git", "write-tree"], cwd=self.repo, check=True, capture_output=True, text=True).stdout
+            return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit-tree",
+                                   tree.strip(), *parent], cwd=self.repo, check=True, capture_output=True, text=True,
+                                  input="no newline at the end").stdout.strip()
+
+        self.put("tools/tests/check-public/hit/a.txt", IP + "\n")
+        old = commit()
+        self.put("f.txt", "fine\n")
+        self.git("reset", "-q", "--soft", commit("-p", old))
+        code, out, _ = run(self.repo, "--history")
+        self.assertEqual((code, out), (0, ""))
+
     def test_fixture_dir_is_not_scanned(self):
         self.put_fixture("hit/ipv4.txt")
         self.put("tools/tests/check-public/hit/a.txt", IP + "\n")

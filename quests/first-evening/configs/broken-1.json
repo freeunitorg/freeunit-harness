@@ -1,0 +1,15 @@
+{
+    "listeners": {
+        "*:8080": {
+            "pass": "routes"
+        }
+    }
+
+    "routes": [
+        {
+            "action": {
+                "share": "/www/page$uri"
+            }
+        }
+    ]
+}
