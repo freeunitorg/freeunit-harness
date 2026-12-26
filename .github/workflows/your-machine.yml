@@ -1,0 +1,48 @@
+# Runs the job of quests/your-machine on the systems of its readers, once with
+# Java and, on Linux, once in Docker. When that quest changes, and once a week,
+# because the files of the jobs and Java come from outside.
+name: your-machine
+
+on:
+  pull_request:
+    paths:
+      - quests/your-machine/**
+      - .github/workflows/your-machine.yml
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: your-machine-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  job:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: quests/your-machine
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.13"
+      - name: What is on this computer
+        run: python job
+      - name: Run the job with Java
+        run: python job run request-round-trip --yes --with java
+      - name: Find the old bug
+        run: python job run old-bug --yes --with java
+      - name: Run the job in Docker
+        if: runner.os == 'Linux'
+        run: python job run request-round-trip --yes --with docker

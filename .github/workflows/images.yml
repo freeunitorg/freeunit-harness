@@ -1,0 +1,53 @@
+# Builds the tool images of ci/Dockerfile.tools on both architectures and runs
+# real work in them. It pushes nothing. What the images are for:
+# docs/tool-images.md.
+name: images
+
+on:
+  pull_request:
+    paths:
+      - ci/Dockerfile.tools
+      - ci/tools-requirements.txt
+      - ci/check-tool-images.sh
+      - .github/workflows/images.yml
+  push:
+    branches: [main]
+    paths:
+      - ci/Dockerfile.tools
+      - ci/tools-requirements.txt
+      - ci/check-tool-images.sh
+      - .github/workflows/images.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: images-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  images:
+    name: images (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-26.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build
+        run: |
+          for t in tools model build; do
+            docker build --target "$t" -t "fu-$t" -f ci/Dockerfile.tools ci
+          done
+          docker images
+      - name: Check
+        run: ci/check-tool-images.sh

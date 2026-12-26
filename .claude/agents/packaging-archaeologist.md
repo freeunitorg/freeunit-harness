@@ -3,6 +3,8 @@
 name: packaging-archaeologist
 description: >-
   Establishes FreeUnit dependency floors, EOL dates and package versions per distribution, each with a fetched source. Use when a release note, a support statement or a configure floor claims something about the outside world.
+model: sonnet
+effort: medium
 tools: Read, Grep, Glob, Bash, WebFetch, WebSearch
 ---
 # Role: packaging-archaeologist

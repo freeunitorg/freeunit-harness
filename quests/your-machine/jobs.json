@@ -1,0 +1,98 @@
+{
+  "format": "fu-jobs/1",
+  "jobs": [
+    {
+      "id": "request-round-trip",
+      "title": "Check that every request gets its answer",
+      "about": "A model of FreeUnit in TLA+: one worker, two requests. The checker goes through every order of steps and looks for a request that is lost or answered twice.",
+      "time": "10 to 60 seconds",
+      "download": "2.3 MB",
+      "limits": {"minutes": 10, "memory_mb": 1024, "disk_mb": 1024},
+      "runner": "tlc",
+      "source": {
+        "repo": "andypost/freeunit-model",
+        "commit": "abfc317e04df73b1bba1f296a4c1dbc639b874f1",
+        "folder": "formal/tla",
+        "files": {
+          "FreeUnitRoundTrip.tla": "759cba71769b8d8be84a5894744a655f176e79b6bdc20bd055ca589cf9945a3c",
+          "FreeUnitRoundTrip_live.cfg": "6758cd2307701e6233fe0c4fbe39252ec0ea46dc3f4dbbdd7954bba2f918ca2e"
+        }
+      },
+      "spec": "FreeUnitRoundTrip.tla",
+      "config": "FreeUnitRoundTrip_live.cfg",
+      "published": {"verdict": "holds", "states": 115550}
+    },
+    {
+      "id": "old-bug",
+      "title": "Find a bug that was real",
+      "about": "The model of an old version of FreeUnit. In one turn a program may send only a set amount, and it counts what is left. One step could send more, the count fell below zero and became a very big number. The checker must find it. The fix went into FreeUnit in December 2026.",
+      "time": "1 to 20 seconds",
+      "download": "2.3 MB",
+      "limits": {"minutes": 10, "memory_mb": 1024, "disk_mb": 1024},
+      "runner": "tlc",
+      "source": {
+        "repo": "andypost/freeunit-model",
+        "commit": "abfc317e04df73b1bba1f296a4c1dbc639b874f1",
+        "folder": "formal/tla",
+        "files": {
+          "FreeUnitConnWrite.tla": "44e6682bb66b01f2ba2b6c2733a9102d8c869c16814a53685b30450ef2267cb1",
+          "FreeUnitConnWrite_master.cfg": "395653bc4804578e41d6397795fded11d2406393b9b9bbd19dca38d526b8673f"
+        }
+      },
+      "spec": "FreeUnitConnWrite.tla",
+      "config": "FreeUnitConnWrite_master.cfg",
+      "published": {"verdict": "broken", "states": null}
+    },
+    {
+      "id": "three-requests",
+      "title": "Check that nobody waits for ever",
+      "about": "Three requests go to one worker through a queue. A signal tells the worker that something came, but not for every request. If the rule for the signal is wrong, a request stays in the queue and nobody comes for it.",
+      "time": "1 to 5 minutes",
+      "download": "2.3 MB",
+      "limits": {"minutes": 20, "memory_mb": 1024, "disk_mb": 1024},
+      "runner": "tlc",
+      "source": {
+        "repo": "andypost/freeunit-model",
+        "commit": "abfc317e04df73b1bba1f296a4c1dbc639b874f1",
+        "folder": "formal/tla",
+        "files": {
+          "FreeUnitRoundTrip.tla": "759cba71769b8d8be84a5894744a655f176e79b6bdc20bd055ca589cf9945a3c",
+          "FreeUnitRoundTrip_depth.cfg": "f85ccb9b26bababb49e19c0f314af56c658441c6b459d1fecc67b764877d6392"
+        }
+      },
+      "spec": "FreeUnitRoundTrip.tla",
+      "config": "FreeUnitRoundTrip_depth.cfg",
+      "published": {"verdict": "holds", "states": 1049968}
+    },
+    {
+      "id": "big-one",
+      "title": "Go through all of the big model",
+      "about": "Two workers and two requests at the same time, with all timers: 19 million states. This is the longest check here. Start it and do something else.",
+      "time": "10 to 40 minutes",
+      "download": "2.3 MB",
+      "limits": {"minutes": 90, "memory_mb": 1536, "disk_mb": 1536},
+      "runner": "tlc",
+      "source": {
+        "repo": "andypost/freeunit-model",
+        "commit": "abfc317e04df73b1bba1f296a4c1dbc639b874f1",
+        "folder": "formal/tla",
+        "files": {
+          "FreeUnitRoundTrip.tla": "759cba71769b8d8be84a5894744a655f176e79b6bdc20bd055ca589cf9945a3c",
+          "FreeUnitRoundTrip.cfg": "e61163c0997017108b7a2fcf8bdc073670bd9442edce641ce68f34ed387abdde"
+        }
+      },
+      "spec": "FreeUnitRoundTrip.tla",
+      "config": "FreeUnitRoundTrip.cfg",
+      "published": {"verdict": "holds", "states": 19408619}
+    }
+  ],
+  "tools": {
+    "tlc": {
+      "file": "tla2tools.jar",
+      "url": "https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar",
+      "sha256": "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88",
+      "java": 11,
+      "image": "eclipse-temurin@sha256:5d7689f47d670aca766b9503a70bccc2d73b4eb9221ae8f714ae958313c4ce70"
+    }
+  }
+}

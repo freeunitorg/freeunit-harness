@@ -3,6 +3,8 @@
 name: adversarial-reviewer
 description: >-
   Tries to disprove the claim a FreeUnit diff makes, without fixing anything. Use when a change must be correct: before a release merge, after folding review fixes, or on a commit that claims no functional change.
+model: opus
+effort: high
 tools: Read, Grep, Glob, Bash
 ---
 # Role: adversarial-reviewer

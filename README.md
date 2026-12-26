@@ -29,7 +29,7 @@ a `make validate` target and `tools/validate`, which build, run the C tests and 
 pytest group, and write one JSON verdict.
 
 New to servers? [quests/first-evening](quests/first-evening/README.md) is one evening with
-three small tasks, and it needs only a browser.
+three small tasks. The first one needs only a browser, the other two need Docker.
 
 ## Layout
 
@@ -40,11 +40,15 @@ three small tasks, and it needs only a browser.
 | `skills/` | Verified procedures in the Agent Skills format (https://agentskills.io): a short `SKILL.md` plus `references/`. Start at [docs/skills.md](docs/skills.md). Skill names start with `freeunit-`. |
 | `docs/` | How the server works, and how the harness is run. Index: [docs/README.md](docs/README.md). |
 | `agents/` | Briefs for delegated work, one file per narrow job. Start at [agents/README.md](agents/README.md). |
-| `ci/` | Build environments (`Dockerfile.dev`, `Dockerfile.alpine`) for `make ci-local` and `tools/test-isolated`. |
+| `ci/` | Build environments (`Dockerfile.dev`, `Dockerfile.alpine`) for `make ci-local` and `tools/test-isolated`, and the shared tool images (`Dockerfile.tools`, see [docs/tool-images.md](docs/tool-images.md)). |
 | `quests/` | Small guided tasks for newcomers. Start at [quests/first-evening](quests/first-evening/README.md). |
 | `tools/` | Runnable tools. Each script's header comment is its documentation. |
 
 ## Tools
+
+Every command answers `-h` and `--help`: the text goes to stdout, the exit code is 0, and nothing
+else happens. This holds for the files directly in `tools/`, and for the installer of the hooks, the gates, the
+scaling kit and the session readers (not yet `opencode.py`). `tools/tests/test_help.py` checks it, also for a command that you add.
 
 `tools/test-isolated` runs the pytest suite without colliding with another run. Since
 FreeUnit commit `2149f582` the suite takes `--port N`, which shifts every port it uses,
@@ -59,7 +63,9 @@ abstract socket `unix:@sock` by that fixed name) and for a checkout older than
 two files, so the default still takes the ladder. Two runs against **one** checkout are
 a different problem: `test/test_asgi_lifespan.py` writes cookies into
 `<src>/test/python/lifespan/empty` and the Go tests share `GOPATH=<src>/build/go`. Use
-two checkouts. `tools/unit-build` builds and tests
+two checkouts. `tools/test-part` runs only the tests a hypothesis needs, chosen by name,
+by module or by what changed (`--changed master`), repeats them, and compares two builds.
+Its result line says `PARTIAL` and "not a release check". `tools/unit-build` builds and tests
 on a remote machine. `tools/check-style`, `tools/ci-local` and `tools/gates/run-gates` mirror the server's CI
 gates; `tools/doctor` reports what the machine is missing. `tools/hosts` resolves a
 machine role (build, alpine, lab) to the host name in your lab env file. `tools/task`
@@ -68,6 +74,11 @@ is the task ledger and `tools/inbox` the message bus that agents share
 `tools/hooks/` installs the Claude Code hooks that feed them (`make hooks-install`).
 `tools/pr-index` keeps a local index of the open pull requests and issues of the FreeUnit
 repositories, with a classification per item, in `run/index/INDEX.md` (`tools/pr-index sync`).
+`tools/model-quorum` asks several open models for one blind vote each on a public pull request,
+through OpenCode or OpenRouter ([skill](skills/freeunit-quorum/SKILL.md)).
+The fields and their words are in [docs/issue-classification.md](docs/issue-classification.md).
+`run/` does not survive a cloud container: `pr-index export` and `import` carry the
+classification to an artifact database and back.
 `tools/check-public.sh` fails when a file to be committed carries a private detail
 (`make check-public`). `tools/build-pack.py` builds one text file of the router,
 libunit and port IPC source for a long-context model ([docs/context-priming.md](docs/context-priming.md)).
@@ -127,9 +138,28 @@ references; it prints how many it skipped. `abi` compares the declared exports w
 the global symbols of `sbin/unitd`, `lib/libunit.a`, `lib/libnxt.a` and the module
 `.so` files. Treat `dead` as a candidate list to read, not as proof.
 
+### Functions around a slice
+
+`tools/unit-callees` prints the names and places of the functions that a slice of the
+C code calls and is called by, to paste into the brief of a reviewer who reads only
+that slice:
+
+```bash
+tools/unit-callees index                          # HEAD of ./src; --src and --ref for others
+tools/unit-callees show src/nxt_port.c:600-710    # callees two calls deep, direct callers
+```
+
+It needs clang. `index` clones the commit into a temporary directory and compiles it
+there to LLVM IR (about 10 seconds), so the source tree is not touched and uncommitted
+changes are not seen. Unlike `unit-registry` it follows calls through struct fields,
+such as a state table, and marks functions that may return NULL or -1, or that return
+nothing and hide a failure. A pointer call can list too many functions, or miss one;
+calls with no known target are listed at the end. Language modules are not indexed.
+It says nothing about threads or about who frees an object.
+
 ### Local gates before a push
 
-`tools/gates/run-gates` runs seven gates against a FreeUnit checkout. Each gate prints
+`tools/gates/run-gates` runs eight gates against a FreeUnit checkout. Each gate prints
 `G<n>: PASS` or `G<n>: FAIL`. The exit status is not zero when a gate failed. Each gate
 copies a CI job. When that CI job changes, the gate must follow.
 
@@ -142,13 +172,14 @@ copies a CI job. When that CI job changes, the gate must follow.
 | G5 | the ast-grep rule tests and the baseline check | `ast-grep` in `.github/workflows/lint-astgrep.yml` |
 | G6 | the `@contract` comment check | none; this gate is local only |
 | G7 | mixed atomic/plain accesses: `clang-query` over `src/*.c`, compared with a baseline | none; this gate is local only |
+| G8 | report-only: `dash -n` and busybox `ash -n` on each `#!/bin/sh` script, and greps for the traps in [docs/shell.md](docs/shell.md) | `shellcheck and parse` in `.github/workflows/lint-shell.yml` runs shellcheck and `dash -n` and fails; the `ash -n` half and the greps are local only |
 
 Pass the checkout with `-s`, the same option `tools/unit-build` takes. Without `-s` the
 script uses `$UNIT_SRC`, else the harness `./src`. A tree that holds no `./configure` is
 refused with exit code 2 before any gate runs.
 
 ```bash
-tools/gates/run-gates -s src                  # the default set: G5, G6 and G7
+tools/gates/run-gates -s src                  # the default set: G5, G6, G7 and G8
 tools/gates/run-gates -s /path/to/worktree -g 5
 tools/gates/run-gates -g 6
 ```
@@ -180,11 +211,18 @@ local, a global initializer and the next-port-id reset in the child); it was gen
 on freeunit master `4a0271cc5` with `661c0d5ea` (#730, #736, #742, #749 and #752 merged,
 plus the `src/nxt_unit.c` `parked` and `quit_pending` fix), so a checkout without them
 reports the sites they fix, which is correct until they merge. A run takes about 30
-seconds, most of it the configure. `-g 5,6` leaves G7 out on a machine without
+seconds, most of it the configure. `-g 5,6,8` leaves G7 out on a machine without
 `clang-query`.
 
+G8 runs `tools/gates/shell_check` on each tracked `#!/bin/sh` file of the checkout:
+`dash -n`, busybox `ash -n` (with a local busybox, or `alpine:3.22` in docker), and greps
+for the three traps in [docs/shell.md](docs/shell.md) that `shellcheck -s sh` misses. It
+is report-only: it prints `WARN:` lines and then `G8: PASS`, failing only when the
+checkout cannot be read or holds no `#!/bin/sh` scripts. A run takes under one second
+with local `dash` and `busybox`.
+
 G1 to G4 build. They refuse to run unless you pass `--allow-local-build`, and the
-default gate set, `5,6,7`, contains no building gate for the same reason. Two harness
+default gate set, `5,6,7,8`, contains no building gate for the same reason. Two harness
 rules say that build does not belong here. A build belongs on the build host, not on
 this machine:
 `tools/unit-build -t remote -H build --hardening tests`. And `./configure` rewrites the
