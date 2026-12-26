@@ -3,6 +3,8 @@ name: bench-keeper
 description: >-
   Runs a benchmark, build or test job on a shared host through tools/bench_slot.py and keeps that host inside its disk budget. Use when work must run on the ARM or x86 bench host, or when such a host runs out of disk.
 claude:
+  model: sonnet
+  effort: medium
   tools: Bash, Read
 opencode:
   mode: subagent
@@ -12,7 +14,11 @@ opencode:
     webfetch: deny
     bash:
       "*": deny
-      "tools/bench_slot.py *": allow
+      "tools/bench_slot.py *": ask
+      "tools/bench_slot.py status *": allow
+      "tools/bench_slot.py --role * status *": allow
+      "scp *": ask
+      "ssh *": ask
       "tools/release-bench.py *": allow
       "tools/hosts *": allow
 ---

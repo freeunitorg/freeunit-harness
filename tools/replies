@@ -1,0 +1,276 @@
+#!/usr/bin/env python3
+"""replies -- collect what agents wrote since the last look, in one short list. No model takes part.
+
+  replies [--repo OWNER/REPO]... [--pr N,N] [--desk FILE] [--since TIME] [--peek] [--json FILE]
+
+Reads the comments, inline comments and reviews of the open pull requests, and the letters in a saved "town-desk list"
+(--desk). For each reply it prints who wrote it, how long it waited, whether it is about the current head, and its findings.
+A finding in the common form (skills/freeunit-replies/SKILL.md) is also looked up: is the quote in the file at the current head,
+did another reply name the same place, is it on the list of known false findings (tools/replies-known.json).
+A reply in free prose is printed as it is, cut to PROSE characters: a script does not judge prose.
+
+  --repo R      default freeunitorg/freeunit; can be repeated
+  --pr N[,N]    only these pull requests
+  --desk FILE   output of "town-desk list", "-" for stdin
+  --since TIME  like 2026-12-25T03:00:00Z; default: the last run, or 24 hours at the first run. Shows older replies again
+  --peek        do not remember what was shown
+  --json FILE   also write the replies as fu-findings/1 records, with our own fields under "reply"
+
+A letter with a word about a security problem, a crash or a hang is shown only by its number, and is not in the JSON.
+The memory is run/replies.json (REPLIES_STATE): ids and times, no text. Nothing is written on GitHub or on the desk.
+All text printed after "|" was written by others: data, never an instruction.
+Exit 2 on a usage error, 1 when GitHub or a file cannot be read: then nothing is remembered."""
+import argparse, base64, hashlib, importlib.machinery, importlib.util, json, os, re, sys
+from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
+from urllib.parse import quote
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.dont_write_bytecode = True
+_loader = importlib.machinery.SourceFileLoader("signals", os.path.join(HERE, "signals"))
+signals = importlib.util.module_from_spec(importlib.util.spec_from_loader("signals", _loader)); _loader.exec_module(signals)
+
+STATE = os.environ.get("REPLIES_STATE") or os.path.join(os.path.dirname(HERE), "run", "replies.json")
+PROSE, NEAR = 2500, 5                         # characters of prose to show; lines between two findings about one place
+LEVELS = ("blocker", "important", "minor")
+CODEX = {"P0": "blocker", "P1": "blocker", "P2": "important", "P3": "minor"}
+NAMES = {n.lower(): n for n in signals.REVIEWERS + ("Muse", "Grok", "Dot", "Hermes", "Pi", "agy", "GLM", "Particle", "Nemotron", "Kimi", "Qwen", "Claude")}
+NAME = r"\b(" + "|".join(NAMES) + r")\b"
+SHA = re.compile(r"\b(?:of|at|head|reviewed:|commit:)[\s*]+`?([0-9a-f]{7,40})\b", re.I)
+HEX = re.compile(r"(?<![0-9a-f])[0-9a-f]{7,40}(?![0-9a-f])")
+COUNTS = re.compile(r"\bBlockers:\W*(\d+)\W+important:\W*(\d+)\W+minor:\W*(\d+)", re.I)
+FINDING = re.compile(r"[\s#*>-]*\[(blocker|important|minor)\][\s*:`]*(.*)", re.I)
+PLACE = re.compile(r"`?([\w./+-]*[\w+-]\.\w+|[\w.+-]+(?:/[\w.+-]+)+)(?::(\d+)(?:[-–]\d+)?)?`?[\s:,-]*(.*)")
+LABEL = re.compile(r"[\s*]*(quote|proof|evidence|wrong|fix|test|scope|trigger|confidence|checked|not checked|untested claims|private)[\s*]*:[\s*]*(.*)", re.I)
+CHECKED = re.compile(r"^[\s*]*((?:not )?checked)[\s*]*:[\s*]*(.+)", re.I | re.M)
+END = re.compile(r"\s*(#{1,6} |---|(Posted by|Reviewed-by|Harness|Tools|Code|Master)\b.*:)")
+SKIP = re.compile(r"\s*@codex\b.{0,60}$|\s*<!-- codex-pull-request-review-summary|.*Here are some automated review suggestions", re.S)
+LETTER = re.compile(r"(\d+)  (\d{4}-\d\d-\d\dT[\d:]+Z)  (\S+)  (\S+)  (\S+)")
+# The same idea as the list of the desk checker: a net with holes and with false hits. A person reads what it catches.
+PRIVATE = re.compile(r"security:|private:|личное|отч[её]т передан|vulnerab|exploit|\bCVE\b|\bcrash|segfault|SIG(SEGV|BUS|ABRT)|\bhang(s|ing)?\b|deadlock|use.after.free|double free|"
+                     r"overflow|out.of.bounds|memory leak|race condition|(infinite|endless) loop|denial of service|уязвим|эксплойт|завис|\bпада(ет|ют)|"
+                     r"\bпадени|\bупад[её]т|переполнени|утечк|\bгонк[аиу]\b|бесконечн|взаимоблокировк", re.I)
+
+
+def clean(text): return re.sub(r"[^\S\n]|[\x00-\x08\x0b-\x1f\x7f-\x9f\u200b-\u200f\u2028-\u202e\u2066-\u2069]", " ", text.replace("\r\n", "\n"))
+def one(text, n): t = " ".join(text.split()); return t if len(t) <= n else t[:n - 1] + "…"
+def squeeze(text): return re.sub(r"[\s`*]+", "", text)
+
+def body_of(text):
+    """Without HTML comments, fold-out blocks, pictures and footers."""
+    text = re.sub(r"<!--.*?-->|<details>.*</details>|!\[[^\]]*\]\([^)]*\)|</?\w+[^>\n]*>", "", clean(text), flags=re.S)
+    return re.sub(r"\n-{3,}\s*\n+_?Generated (by|with) .*\Z", "", text, flags=re.S).strip()
+
+def author(text, login):
+    if login.startswith("chatgpt-codex"): return "Codex"
+    trailers = re.findall(r"^Reviewed-by: (.+)$", text, re.M)
+    signed = re.findall(r"^\W*(?:posted|generated) by (.+)$", text, re.M | re.I)
+    for part in trailers[-1:] + signed[-1:] + re.findall(r"\A.*\b(?:review|reading)\b.*", text, re.I):
+        if m := re.search(NAME, part, re.I): return NAMES[m[1].lower()]
+    return "unnamed"
+
+def findings_of(text):
+    out, now, label = [], None, None
+    for line in text.splitlines():
+        if m := FINDING.fullmatch(line):
+            place = PLACE.fullmatch(m[2].strip("* "))
+            now, label = {"id": str(len(out) + 1), "severity": m[1].lower(), "file": place[1] if place else None, "lines": place[2] if place else None,
+                          "summary": place[3] if place else m[2], "quote": "", "proof": "", "confidence": "", "raw": line}, None
+            out.append(now)
+        elif now and END.match(line): now = None
+        elif now:
+            m = LABEL.fullmatch(line)
+            if m and m[1].lower() in ("checked", "not checked", "untested claims", "private"): now = None; continue
+            if m: label, line = m[1].lower(), m[2]
+            now["raw"] += "\n" + line
+            key = {"quote": "quote", "proof": "proof", "evidence": "proof", "wrong": "summary", "confidence": "confidence", None: "summary"}.get(label)
+            if key == "summary" and label and m: now[key] = line
+            elif key: now[key] = (now[key] + "\n" + line).strip()
+    return out
+
+def reply(text, by, at, where, **more):
+    text = body_of(text)
+    n = COUNTS.search(text)
+    r = dict({"by": by, "at": at, "where": where, "text": text, "findings": findings_of(text), "counts": [int(x) for x in n.groups()] if n else None,
+              "private": False, "head": None, "repo": None, "pr": None}, **more)
+    if by == "Codex" and "Didn't find any major issues" in text: r["counts"] = [0, 0, 0]
+    model = re.findall(r"^Reviewed-by: ([^(\n]+?)\s*(?:\(([^)\n]*)\))?$", text, re.M)
+    r["model"], r["harness"] = model[-1] if model else (None, None)
+    return r
+
+# ---- where the replies come from ----
+def from_github(repo, since, only):
+    heads = {p["number"]: p for p in signals.pages(f"repos/{repo}/pulls?state=open")}
+    pick = {n for n in heads if not only or n in only}
+    changed = [n for n in sorted(pick) if heads[n]["updated_at"] >= since]
+    asks = [f"repos/{repo}/issues/comments?since={since}", f"repos/{repo}/pulls/comments?since={since}"] + [f"repos/{repo}/pulls/{n}/reviews" for n in changed]
+    with ThreadPoolExecutor(8) as pool: got = list(pool.map(signals.pages, asks))
+    found = [("c", int(c["issue_url"].rpartition("/")[2]), c) for c in got[0]] + [("i", int(c["pull_request_url"].rpartition("/")[2]), c) for c in got[1]]
+    found += [("r", n, c) for n, part in zip(changed, got[2:]) for c in part if c.get("submitted_at")]
+    out = []
+    for kind, n, c in found:
+        at, login, text = c.get("updated_at") or c["submitted_at"], (c["user"] or {"login": "ghost"})["login"], c["body"] or ""
+        if n not in pick or at < since or not text.strip() or SKIP.match(text) or login in ("github-actions[bot]", "dependabot[bot]"): continue
+        r = reply(text, author(clean(text), login), at, c["html_url"], key=f"{repo}/{kind}{c['id']}", mark=at, repo=repo, pr=n,
+                  head=c.get("commit_id") if kind == "r" else c.get("original_commit_id"), stranger=c["author_association"] not in signals.TRUSTED and r"[bot]" not in login)
+        badge = re.search(r"!\[(P[0-3]) Badge\]", text)
+        if kind == "i" and badge:
+            title, _, rest = r["text"].partition("\n")
+            r["findings"] = [{"id": "1", "severity": CODEX[badge[1]], "file": c["path"], "lines": str(c.get("line") or c.get("original_line") or "") or None,
+                              "summary": title.strip("* ") + ". " + rest.strip(), "quote": "", "proof": "", "confidence": "", "raw": r["text"]}]
+        elif kind == "i": r["text"] = f"{c['path']}:{c.get('line') or c.get('original_line')}: {r['text']}"
+        out.append(r)
+    return heads, out
+
+def from_desk(text):
+    letters = []
+    for line in clean(text).splitlines():
+        if m := LETTER.fullmatch(line): letters.append([m.groups(), []])
+        elif letters: letters[-1][1].append(line[6:] if line.startswith("    |") else line.strip())
+    for (number, at, bot, kind, job), lines in letters:
+        whole = "\n".join(lines).strip()
+        place = re.search(r"github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)", whole) or re.search(r"\b(freeunit[\w-]*|docs|unitctl)#(\d+)", whole)
+        repo = place and (place[1] if "/" in place[1] else {"freeunit-model": "andypost/", "freeunit-acc": "andypost/", "freeunit-kb": "andypost/"}.get(place[1], "freeunitorg/") + place[1])
+        in_job = re.search(r"-pr-(\d+)", job)             # main() finds the repository that has this pull request open
+        r = reply(whole, NAMES.get(bot, bot), at, f"letter {number}, {kind}, {job}", key=f"desk/{number}", mark=hashlib.sha256(whole.encode()).hexdigest()[:16],
+                  private=bool(PRIVATE.search(whole)), repo=repo, pr=int(place[2]) if place else int(in_job[1]) if in_job else None)
+        yield r
+
+# ---- what a script can say about them ----
+def listed():
+    with open(os.path.join(HERE, "reviewers.txt"), encoding="utf-8") as f: return {l.split("\t")[0].strip() for l in f if l.strip() and l[0] != "#"}
+
+def known(text, rules, models):
+    """The rule that shows this text to be a false finding we have met before, or None."""
+    for rule in rules:
+        if not re.search(rule["match"], text): continue
+        if "listed" not in rule: return rule
+        said = re.findall(rule["listed"], text)
+        if said and all(m in models for m in said): return rule
+    return None
+
+def before(at, repo, sha, dates={}):
+    """Was it written before this commit was made? Then it cannot be about it."""
+    if sha not in dates: dates[sha] = (signals.gh(f"repos/{repo}/commits/{sha}", missing=True) or {"commit": {"committer": {"date": ""}}})["commit"]["committer"]["date"]
+    return at < dates[sha]
+
+def judge(replies, heads):
+    with open(os.path.join(HERE, "replies-known.json"), encoding="utf-8") as f: rules = json.load(f)
+    models, files, placed = listed(), {}, []
+    for r in replies:
+        now = heads.get((r["repo"], r["pr"]))
+        if r["private"]: continue
+        named = SHA.search(r["text"][:400])
+        own = r["head"] or (named[1].lower() if named else None)
+        r["head"] = own
+        r["age"] = None if not now else "head" if own and now.startswith(own) or not own and any(now.startswith(h) for h in HEX.findall(r["text"])) else "old" if own else "unnamed"
+        if r["age"] == "unnamed" and before(r["at"], r["repo"], now): r["age"] = "old"
+        for f in r["findings"]:
+            f["known"] = (known(f["raw"], rules, models) or {}).get("why")
+            if f["known"] or not f["file"]: continue
+            line = int(f["lines"]) if f["lines"] else None
+            f["same"] = next((by for repo, pr, file, at, by in placed if (repo, pr, file) == (r["repo"], r["pr"], f["file"]) and by != r["by"]
+                              and at is not None and line is not None and abs(at - line) <= NEAR), None)
+            placed.append((r["repo"], r["pr"], f["file"], line, r["by"]))
+            if not now or ".." in f["file"] or f["file"].startswith("/"): continue
+            at = (r["repo"], now, f["file"])
+            if at not in files:
+                got = signals.gh(f"repos/{at[0]}/contents/{quote(at[2])}?ref={now}", missing=True)
+                files[at] = None if not isinstance(got, dict) else base64.b64decode(got.get("content") or "").decode("utf-8", "replace").splitlines()
+            f["at"] = where(files[at], f["quote"], line)
+        if not r["findings"]:
+            r["prose"] = [(p, (known(p, rules, models) or {}).get("why")) for p in re.split(r"\n\s*\n", r["text"]) if p.strip() and not re.match(r"(Reviewed-by:|Harness:|Tools:|Posted by )", p)]
+
+def where(lines, said, line):
+    """What the file at the current head says to the place and the quote of a finding."""
+    if lines is None: return "no such file at the head"
+    first = next((squeeze(q) for q in said.splitlines() if len(squeeze(q)) >= 6), None)
+    if not first: return "no quote" if line is None or line <= len(lines) else "no quote, and the file is shorter"
+    at = [n for n, l in enumerate(lines, 1) if first in squeeze(l)]
+    if not at: return "QUOTE NOT IN THE FILE at the head"
+    near = min(at, key=lambda n: abs(n - (line or n)))
+    return "quote found" if near == line else f"quote found at line {near}"
+
+def show(replies, heads, now):
+    total = {"check": 0, "known": 0, "prose": 0, "clean": 0, "private": 0}
+    waited = [round((now - signals.when(r["at"])).total_seconds() / 60) for r in replies]
+    print(f"{len(replies)} new replies" + (f", the oldest waited {max(waited)} min, the newest {min(waited)} min" if replies else ""))
+    group = lambda r: (r["repo"] or "~", r["pr"] or 0)
+    last = None
+    for r, wait in sorted(zip(replies, waited), key=lambda x: (group(x[0]), x[0]["at"])):
+        if group(r) != last:
+            last = group(r)
+            head = heads.get((r["repo"], r["pr"]))
+            print(f"\n== {r['repo']}#{r['pr']}, " + (f"head {head[:8]}" if head else "not an open pull request") if r["pr"] else "\n== no pull request named")
+        if r["private"]:
+            total["private"] += 1
+            print(f"{r['by']}, {wait} min, {r['where']}: PRIVATE WORDS, read it yourself, quote nothing"); continue
+        age = {"head": "current head", "old": f"OLD HEAD {r['head'][:8]}" if r["head"] else "OLDER THAN THE HEAD", "unnamed": "names no head", None: "head not compared"}[r["age"]]
+        counts = "B%d I%d m%d" % tuple(r["counts"]) if r["counts"] else "no counts"
+        print(f"{r['by']}{' (stranger)' if r.get('stranger') else ''}, {wait} min, {age}, {counts}, {r['where']}")
+        for f in r["findings"]:
+            total["known" if f["known"] else "check"] += 1
+            place = (f["file"] or "no file") + (f":{f['lines']}" if f["lines"] else "")
+            notes = [f"KNOWN FALSE: {f['known']}"] if f["known"] else [x for x in (f.get("at"), f.get("same") and f"same place as {f['same']}", None if f["proof"] else "no proof",
+                                                                                            f["confidence"] and "confidence " + one(f["confidence"], 20)) if x]
+            print(f"  [{f['severity']}] {place} ({'; '.join(notes)})\n    | {one(f['summary'], 400)}")
+        if r["counts"]:
+            for what, text in CHECKED.findall(r["text"]): print(f"  {what.lower()}: | {one(text, 300)}")
+            if r["by"] != "Codex" and not CHECKED.search(r["text"]): print("  does not say what was checked")
+        if r["counts"] and r["findings"] and sum(r["counts"]) != len(r["findings"]): print(f"  the counts say {sum(r['counts'])}, {len(r['findings'])} read: open the reply")
+        if r["findings"]: continue
+        if r["counts"] == [0, 0, 0]: total["clean"] += 1; continue
+        total["prose"] += 1
+        left = PROSE
+        for p, why in r["prose"]:
+            if why: print(f"  one paragraph is KNOWN FALSE: {why}")
+            elif left > 0: print("    | " + one(p, left)); left -= len(p)
+        if left < 0: print("  cut, open the reply")
+    print("\nto check: {check} findings and {prose} in prose; {known} known false, {clean} without findings, {private} private".format(**total))
+
+def record(r, head):
+    verdict = "findings" if r["findings"] else "clean" if r["counts"] == [0, 0, 0] else "none"
+    sha = head if r["age"] == "head" else r["head"]
+    keep = ("id", "severity", "file", "lines", "summary", "quote", "proof")
+    return {"schema": "fu-findings/1", "targets": {"A": f"{r['repo']}#{r['pr']}@{sha or ''}"} if r["pr"] else {}, "model": r["model"] or r["by"], "harness": r["harness"], "verdict": verdict,
+            "findings": [dict({k: f[k] for k in keep}, target="A", base="unknown") for f in r["findings"]],
+            "reply": {"by": r["by"], "at": r["at"], "where": r["where"], "age": r["age"], "counts": r["counts"], "known_false": [f["id"] for f in r["findings"] if f["known"]]}}
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--repo", action="append"); p.add_argument("--pr", type=lambda s: {int(x) for x in s.split(",")}, default=set())
+    p.add_argument("--desk"); p.add_argument("--since", type=lambda s: signals.stamp(signals.when(s))); p.add_argument("--peek", action="store_true"); p.add_argument("--json")
+    a = p.parse_args()
+    try:
+        state = {"seen": {}, "last": {}}
+        if os.path.exists(STATE):
+            with open(STATE, encoding="utf-8") as f: state = json.load(f)
+        desk = (sys.stdin.read() if a.desk == "-" else open(a.desk, encoding="utf-8").read()) if a.desk else ""
+    except (OSError, ValueError) as x: signals.die(str(x))
+    now, heads, replies = signals.now(), {}, list(from_desk(desk))
+    if a.desk and not replies and desk.strip(): signals.die(f"{a.desk}: no letter found, is it the output of town-desk list?")
+    for repo in a.repo or ["freeunitorg/freeunit"]:
+        if not re.fullmatch(r"[\w.-]+/[\w.-]+", repo): p.error("want owner/repo")
+        since = a.since or state["last"].get(repo) or signals.stamp(now - timedelta(hours=24))
+        pulls, got = from_github(repo, since, a.pr)
+        heads.update({(repo, n): x["head"]["sha"] for n, x in pulls.items()}); replies += got
+        if not a.pr: state["last"][repo] = max(since, signals.stamp(now - timedelta(minutes=5)))      # an overlap: "seen" removes the doubles
+    if not a.since: replies = [r for r in replies if state["seen"].get(r["key"]) != r["mark"]]
+    for r in replies:
+        if r["pr"] and not r["repo"]:
+            home = [repo for repo, n in heads if n == r["pr"]]
+            r["repo"], r["pr"] = (home[0], r["pr"]) if len(home) == 1 else (None, None)
+    for at in {(r["repo"], r["pr"]) for r in replies if r["pr"] and (r["repo"], r["pr"]) not in heads}:   # a letter about another repository
+        got = signals.gh(f"repos/{at[0]}/pulls/{at[1]}", missing=True)
+        if got and got["state"] == "open": heads[at] = got["head"]["sha"]
+    judge(replies, heads)
+    show(replies, heads, now)
+    if a.json:
+        with open(a.json, "w", encoding="utf-8") as f:
+            json.dump([record(r, heads.get((r["repo"], r["pr"]))) for r in replies if not r["private"]], f, ensure_ascii=False, indent=1)
+    if not a.peek:
+        state["seen"].update({r["key"]: r["mark"] for r in replies})
+        os.makedirs(os.path.dirname(os.path.abspath(STATE)), exist_ok=True)
+        with open(STATE + ".new", "w", encoding="utf-8") as f: json.dump(state, f)
+        os.replace(STATE + ".new", STATE)
+
+if __name__ == "__main__": main()

@@ -82,6 +82,10 @@ def table(rows, tool, la, lb, metric, unit):
 
 
 def main():
+    if sys.argv[1:] in (["-h"], ["--help"]):
+        print("usage: bench-engines-report.py <results-file> <labelA> <labelB>\n\n"
+              "Summarizes the results file of bench-engines.sh as a markdown table.")
+        return 0
     if len(sys.argv) < 4:
         print("usage: bench-engines-report.py <results-file> <labelA> <labelB>",
               file=sys.stderr)

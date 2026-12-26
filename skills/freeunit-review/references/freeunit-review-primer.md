@@ -1,7 +1,8 @@
 FreeUnit review primer (read before every review)
 
 Repo: freeunitorg/freeunit, C web app server forked from NGINX Unit.
-Current milestone: 1.37.1, due 2026-10-30. Perf work is deferred to 1.38.
+Milestones change: `gh api repos/freeunitorg/freeunit/milestones` lists the open
+ones with their dates. A stable line (1.37) takes fixes only.
 
 Layout
 - src/            core (router, controller, http, tls, regex) and language
@@ -37,6 +38,10 @@ the code wins over both)
 - Watch integer widths: nxt_conf_map types write their own size (32-bit bug
   class from #581); check 32-bit, big-endian (s390x), musl and weak-memory
   (riscv64, loongarch64, ppc64le) behaviour.
+- A path used twice (create, then chmod/chown/rename/unlink) can name two
+  files when another user can write to the directory. Check who can, which
+  mode and owner the file has from its first moment, and links. Prefer the
+  mode at creation and calls on a descriptor.
 
 Early feedback (docs/style.md, "Close the feedback loop early")
 - State the expected result before each run or check.
@@ -73,7 +78,8 @@ Known history (do not re-raise fixed items; do check regressions)
   swallowed; setup hangs and run() teardown hangs report once.
 
 Output
-- First line: "Blockers: N, important: N, minor: N" + merge readiness.
+- First line: "Review of <head SHA>, <repo>#<number>".
+- Second line: "Blockers: N, important: N, minor: N" + merge readiness.
 - Each finding: [blocker|important|minor], file:line, quote, what is
   wrong, evidence (command + output), suggested fix, suggested test.
 - Then: untested claims, master conflicts, red CI jobs with cause

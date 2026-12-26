@@ -5,6 +5,7 @@ protobuf blobs, not decoded here). No token or cost field is readable without th
 transcript text and are not emitted."""
 import json, os, sqlite3, sys
 sys.path.insert(0, os.path.dirname(__file__)); import common
+common.show_help(__doc__)
 
 ROOT = os.path.expanduser("~/.gemini/antigravity-cli")
 con = sqlite3.connect(f"file:{ROOT}/conversation_summaries.db?mode=ro", uri=True)

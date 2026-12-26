@@ -3,6 +3,8 @@
 name: bench-keeper
 description: >-
   Runs a benchmark, build or test job on a shared host through tools/bench_slot.py and keeps that host inside its disk budget. Use when work must run on the ARM or x86 bench host, or when such a host runs out of disk.
+model: sonnet
+effort: medium
 tools: Bash, Read
 ---
 # Role: bench-keeper

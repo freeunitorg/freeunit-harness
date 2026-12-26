@@ -3,6 +3,8 @@ name: remote-builder
 description: >-
   Runs a FreeUnit build, codegen or test suite on a container or a lab host role and brings back a verified artifact. Use when the toolchain is missing locally, the arch is wrong, or the run needs idle cores.
 claude:
+  model: sonnet
+  effort: medium
   tools: Read, Grep, Glob, Bash
 opencode:
   mode: subagent
