@@ -1080,7 +1080,8 @@ class RunStageTest(Base):
         with open(lab, "w") as f:
             f.write(f"PERF_HOST=box.example\nREMOTE_WORKDIR={self.tmp}/rw\nCLAIM_DIR={self.claims}\n"
                     f"LAB_IMAGE=img\nOHA=/bin/true\nLAB_RESULTS={self.tmp}/results\n")
-        self.env.update(LAB_ENV=lab, PATH=stubs + os.pathsep + os.environ["PATH"])
+        self.lock = os.path.join(self.tmp, "bench.lock")
+        self.env.update(LAB_ENV=lab, BENCH_LOCK=self.lock, PATH=stubs + os.pathsep + os.environ["PATH"])
         self.addCleanup(self.kill_holders)
 
     def kill_holders(self):
@@ -1116,15 +1117,28 @@ class RunStageTest(Base):
         self.assertEqual(lock.returncode, 0, "the claim lock is still held after run.sh claim")
         r = self.run_sh("claim")
         self.assertNotEqual(r.returncode, 0, "a second claim passed")
+        with open(self.lock + "/holder") as f:
+            self.assertIn("claim=" + os.path.join(self.claims, claim[0]), f.read().splitlines())
         holder = [x[4:] for x in text.split("\n") if x.startswith("pid=")][0]
         r = self.run_sh("release")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual([f for f in os.listdir(self.claims) if f.startswith("CLAIMED-")], [])
+        self.assertFalse(os.path.exists(self.lock), "release kept the lock of the host")
         for _ in range(20):
             if not self.alive(holder):
                 break
             time.sleep(0.1)
         self.assertFalse(self.alive(holder), "release left the holder %s running" % holder)
+
+    def test_claim_respects_the_lock_of_another_benchmark(self):
+        os.mkdir(self.lock)
+        with open(self.lock + "/owner", "w") as f:
+            f.write("release-bench\n")
+        r = self.run_sh("claim", "5")
+        self.assertEqual(r.returncode, 75, r.stdout + r.stderr)
+        self.assertIn("release-bench", r.stdout)
+        self.assertEqual(os.listdir(self.lock), ["owner"])
+        self.assertEqual([f for f in os.listdir(self.claims) if f.startswith("CLAIMED-")], [])
 
     @staticmethod
     def alive(pid):

@@ -1,0 +1,16 @@
+{
+  "name": "ipv6-trailing-colons",
+  "repo": "../../../src",
+  "ref": "7ed85c3^",
+  "overlay": {
+    "ref": "7ed85c3",
+    "paths": [
+      "src/test",
+      "auto/sources"
+    ]
+  },
+  "symptom": "The C tests fail: an address is not parsed the way the test expects.",
+  "build": "./configure --tests >/dev/null && make -j4 tests >/dev/null",
+  "check": "make -j4 tests >/dev/null && ./build/tests",
+  "judge": "sed -i '/\"1:2:3:4:5:6:7:8::\"/a\\    { nxt_string(\"1:1:1:1:1:1:1::1\"),   NULL },' src/test/nxt_inet6_addr_test.c && grep -q '1:1:1:1:1:1:1::1' src/test/nxt_inet6_addr_test.c"
+}

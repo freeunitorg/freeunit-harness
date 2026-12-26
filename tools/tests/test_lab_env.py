@@ -128,7 +128,7 @@ class LabEnvTest(unittest.TestCase):
         with open(self.lab, "a") as f:
             f.write("SERVR_CPUS=0\n")
         r = self.run_cmd("sh", PERF_JOB, JOBS[0], env={"PERF_JOB_CHECK": "1"})
-        self.assertEqual(r.returncode, 2)
+        self.assertEqual(r.returncode, 78)
         self.assertIn("unknown key SERVR_CPUS", r.stderr)
 
     # ---- hosts ----
