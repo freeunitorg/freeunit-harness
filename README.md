@@ -46,6 +46,10 @@ three small tasks. The first one needs only a browser, the other two need Docker
 
 ## Tools
 
+Every command answers `-h` and `--help`: the text goes to stdout, the exit code is 0, and nothing
+else happens. This holds for the files directly in `tools/`, and for the installer of the hooks, the gates, the
+scaling kit and the session readers (not yet `opencode.py`). `tools/tests/test_help.py` checks it, also for a command that you add.
+
 `tools/test-isolated` runs the pytest suite without colliding with another run. Since
 FreeUnit commit `2149f582` the suite takes `--port N`, which shifts every port it uses,
 so the tool passes `--port` and runs pytest directly. That needs no root, no docker and

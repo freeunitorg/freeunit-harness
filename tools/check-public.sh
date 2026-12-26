@@ -34,6 +34,9 @@
 set -eu
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 command -v python3 >/dev/null 2>&1 || { echo "check-public: python3 not found" >&2; exit 2; }
+case ${1:-} in
+    -h|--help) sed -n '2,/^set -eu$/p' "$0" | sed 's/^# \{0,1\}//; $d'; exit 0 ;;
+esac
 exec python3 -I -c "
 import sys
 src = open(sys.argv[1], encoding='utf-8').read().split('#--PY--\n', 1)[1]

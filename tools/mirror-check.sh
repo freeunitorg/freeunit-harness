@@ -61,7 +61,7 @@ set -u
 SRC=""; DEST=""; REV=""; ALLOW_DIFFER=0
 PATHSPEC=""   # each --pathspec, quoted by shq, in the order given
 
-usage() { sed -n '2,/^set -u/p' "$0" | sed 's/^# \{0,1\}//; $d'; exit 2; }
+usage() { sed -n '2,/^set -u/p' "$0" | sed 's/^# \{0,1\}//; $d'; exit "${1:-2}"; }
 
 # An option without its value is a usage error, and says which option.
 need2() { [ "$1" -ge 2 ] || { printf '%s\n' "$2 needs a value" >&2; usage; }; }
@@ -82,7 +82,7 @@ while [ $# -gt 0 ]; do
         --rev)          need2 $# "$1"; REV="$2"; shift 2 ;;
         --pathspec)     need2 $# "$1"; PATHSPEC="$PATHSPEC $(shq "$2")"; shift 2 ;;
         --allow-differ) ALLOW_DIFFER=1; shift ;;
-        -h|--help)      usage ;;
+        -h|--help)      usage 0 ;;
         -*)             printf '%s\n' "unknown option: $1" >&2; usage ;;
         *)              if [ -z "$SRC" ]; then SRC="$1"; else DEST="$1"; fi; shift ;;
     esac

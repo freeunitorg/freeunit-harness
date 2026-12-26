@@ -150,6 +150,9 @@
 # and no socket without a fork (date, curl), and a fork costs about 5 ms, more
 # than the resolution this script reports. See "RESOLUTION, AND WHAT IT IS NOT" above.
 set -u
+case ${1:-} in
+    -h|--help) sed -n '2,/^set -u$/p' "$0" | sed 's/^# \{0,1\}//; $d'; exit 0 ;;
+esac
 export LC_ALL=C
 
 usage() {

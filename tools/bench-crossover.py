@@ -63,8 +63,12 @@ def perrep(byrep, lab_pos, lab_neg):
 
 
 def main():
-    if len(sys.argv) != 3:
-        sys.exit("usage: bench-crossover.py normal.tsv swapped.tsv")
+    if sys.argv[1:] in (["-h"], ["--help"]):
+        print(__doc__.strip())
+        return
+    if len(sys.argv) != 3 or sys.argv[1].startswith("-"):
+        print("usage: bench-crossover.py normal.tsv swapped.tsv", file=sys.stderr)
+        sys.exit(2)
 
     r1, l1 = load(sys.argv[1])
     r2, l2 = load(sys.argv[2])
