@@ -162,6 +162,7 @@ class Host:
         buf = io.BytesIO()
         with tarfile.open(fileobj=buf, mode="w") as tar:
             tar.add(KIT, "kit", filter=lambda t: None if "__pycache__" in t.name else t)
+            tar.add(TOOLS + "/bench_slot.py", "kit/bench_slot.py")
             info, text = tarfile.TarInfo("job.json"), json.dumps(job).encode()
             info.size = len(text)
             tar.addfile(info, io.BytesIO(text))
