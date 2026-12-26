@@ -18,7 +18,7 @@
 #   stderr: progress.  stdout: exactly one line, ready to paste:
 #     PERF <job> <run>: <verdict line> | report <dir>/compare.txt | json <dir>/summary.json
 #   exit 0 done (read the verdict), 75 box busy or outside the window (nothing
-#   measured), 1 error, 2 bad job file or lab.env.
+#   measured), 1 error, 2 bad job file, 78 lab.env missing or wrong.
 #   PERF_JOB_CHECK=1 tools/perf-job.sh JOBFILE  parses and validates only.
 #
 # Docs: docs/perf/perf-lab.md
@@ -29,6 +29,7 @@ esac
 HARNESS=$(cd "$(dirname "$0")/.." && pwd)
 say() { printf 'perf-job: %s\n' "$*" >&2; }
 usage_die() { say "$*"; exit 2; }
+lab_die() { say "$*"; exit 78; }   # a fault of this machine, not of the job
 
 [ $# -eq 1 ] || usage_die "usage: tools/perf-job.sh JOBFILE   (or a run directory, to resume)"
 JOBFILE=$1
@@ -41,12 +42,12 @@ elif [ ! -f "$JOBFILE" ]; then usage_die "no job file $JOBFILE"; fi
 LAB_HARNESS=$HARNESS
 # shellcheck source=lib/env.sh
 . "$HARNESS/tools/lib/env.sh"
-[ -f "$LAB_ENV" ] || usage_die "no $LAB_ENV. Copy tools/perf-lab/lab.env.example to run/lab.env and fill it in."
+[ -f "$LAB_ENV" ] || lab_die "no $LAB_ENV. Copy tools/perf-lab/lab.env.example to run/lab.env and fill it in."
 # Strict here, unlike the other tools: a misspelt key such as SERVR_CPUS would
 # leave a default in place and measure on the wrong cores, and nothing in the
 # result would show it. Every key the template documents is accepted.
 lab_env_load --strict --export \
-    || usage_die "$LAB_ENV has errors (see above); the keys are in tools/perf-lab/lab.env.example"
+    || lab_die "$LAB_ENV has errors (see above); the keys are in tools/perf-lab/lab.env.example"
 # ASCII classes spelt out: a range such as [A-Z] follows the locale in some shells.
 UPPER=ABCDEFGHIJKLMNOPQRSTUVWXYZ
 ALNUM=${UPPER}abcdefghijklmnopqrstuvwxyz0123456789
@@ -89,8 +90,8 @@ missing=""
 for k in PERF_HOST REMOTE_WORKDIR CLAIM_DIR LAB_IMAGE OHA REPO_URL SERVER_CPUS LOAD_CPUS PERF_WINDOW GOVERNOR; do
     [ -n "$(getv "$k")" ] || missing="$missing $k"
 done
-[ -z "$missing" ] || usage_die "$LAB_ENV is missing:$missing (see tools/perf-lab/lab.env.example)"
-case "$GOVERNOR" in record|require-performance) ;; *) usage_die "GOVERNOR must be record or require-performance" ;; esac
+[ -z "$missing" ] || lab_die "$LAB_ENV is missing:$missing (see tools/perf-lab/lab.env.example)"
+case "$GOVERNOR" in record|require-performance) ;; *) lab_die "GOVERNOR must be record or require-performance" ;; esac
 
 SSH_TARGET="${SSH_USER:+$SSH_USER@}$PERF_HOST"
 W=$REMOTE_WORKDIR
