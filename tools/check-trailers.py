@@ -27,7 +27,8 @@ Rules (AGENTS.md, "Conventions here", the Trailers item):
   trailer block. They take a non-empty value. Muse signs in one line:
   "Reviewed-by: Muse Spark 1.3 (Muse)", like agy and dsh sign model (harness).
 - Trailers sit in the last paragraph, one per line, with no blank line between them
-  and no text after them.
+  and no text after them. A body may quote a signature line: the subject, and any
+  paragraph but the last one that also holds prose, are not checked.
 - Claude-Session trailers are not allowed.
 Exit 0 when clean, 1 on a violation, 2 on usage or a missing list.
 """
@@ -101,8 +102,20 @@ def check(text, canon, alias, comment=False):
     """Return a list of problems in a commit message or comment body."""
     problems = []
     lines = text.rstrip().split("\n")
+    # Skip the subject and quoted signatures. A blank line closes a paragraph,
+    # so the last one is never skipped.
+    skip, para = set() if comment else {1}, []
+    for i, line in enumerate(lines, 1):
+        if line.strip():
+            para.append(i)
+            continue
+        if not all(re.match(r"[A-Za-z-]+:", lines[j - 1]) for j in para):
+            skip.update(para)
+        para = []
     found = []
     for i, line in enumerate(lines, 1):
+        if i in skip:
+            continue
         m = re.match(r"^([A-Za-z-]+):\s*(.*)$", line)
         if not m:
             continue
