@@ -5,6 +5,7 @@ Usage:
   tools/release-bench.py CANDIDATE [--base TAG] [--roles "lab alpine"]
   tools/release-bench.py --check CANDIDATE
   tools/release-bench.py --judge SUMMARY.json
+  tools/release-bench.py CANDIDATE --soak MINUTES
 
 CANDIDATE is a commit, a branch, a tag or pr/N of freeunitorg/freeunit. The
 base is the highest release tag below the version of the candidate.
@@ -26,6 +27,12 @@ the server code of CANDIDATE: the same commit, or one with the same src, auto
 and configure, so a last change of the changelog needs no new run. Run it
 right before the tag.
 
+--soak runs no cases. It loads the base and the candidate side by side for that
+long, with reloads and restarts, and answers YES, NO or UNKNOWN by the rules of
+judge.soak_verdict(). Its file is soak.json, so it never counts for --check.
+
+  --record DIR    also write one fu-bench/1 record per host under DIR/<commit>/.
+                  A host needs <ROLE>_BENCH_LABEL, its public name, or it is left out.
   --rounds N      rounds of the first pass (default 12)
   --cases A,B     only these cases; the answer does not count for --check
   --wait MIN      how long to wait for the bench lock of a host (default 60)
@@ -145,6 +152,7 @@ class Host:
         self.php = lab(up + "_BENCH_PHP")
         self.dir = lab(up + "_BENCH_DIR")
         self.oha = lab(up + "_BENCH_OHA") or lab("OHA") or "/usr/local/bin/oha"
+        self.label = lab(up + "_BENCH_LABEL")
 
     def sh(self, script, data=None, check=True):
         cmd = ["sh", "-c", script]
@@ -231,6 +239,91 @@ def report(s):
     return EXITS[answer]
 
 
+def report_soak(s):
+    """Print the table and the answer of a soak. Returns the exit code."""
+    answer, reasons, notes = judge.soak_verdict(s["hosts"])
+    print("soak of %s (%s) against %s (%s)" % (s["version"], s["candidate"][:12],
+                                               s["base_name"], s["base"][:12]))
+    for role, h in s["hosts"].items():
+        print(f"\n{role}: {h['libc']}, {h['arch']}, {h['seconds']} s")
+        print("%-10s %10s %6s %8s %8s %5s %8s %8s" % (
+            "side", "answered", "lost", "rss_kb", "shm_kb", "fds", "reloads", "restarts"))
+        for side, name in (("a1", s["base_name"]), ("b1", s["version"])):
+            x = h["sides"][side]
+            print("%-10s %10d %6d %8s %8s %5s %8d %8d" % (
+                name, x["ok"], sum(x["bad"].values()),
+                *(judge.level(x["samples"], k) for k in ("rss_kb", "shm_kb", "fds")),
+                x["control"].get("reloads", 0), x["control"].get("restarts", 0)))
+    for title, lines in (("Reasons", reasons), ("Notes", notes)):
+        if lines:
+            print("\n%s:" % title)
+            for line in lines:
+                print("  " + line)
+    word = {"yes": "YES", "no": "NO", "unknown": "UNKNOWN, look at the reasons"}[answer]
+    print(f"\nRELEASE-SOAK {s['version']} {s['candidate'][:12]} against "
+          f"{s['base_name']}: {word}")
+    return EXITS[answer]
+
+
+def records(s, labels, tree, when):
+    """One fu-bench/1 record per host that has a public label."""
+    soak = "soak" in s
+    for role, h in s["hosts"].items():
+        if not labels.get(role):
+            say(f"{role}: no {role.upper()}_BENCH_LABEL, no record")
+            continue
+        cases = []
+        if soak:
+            answer = judge.soak_host(h)[0]
+            crashes = len([c for c in h["crashes"] if c["v"] == "b1"])
+            errors = sum(h["sides"]["b1"]["bad"].values())
+            for key in ("rss_kb", "shm_kb", "fds"):
+                a, b = (judge.level(h["sides"][v]["samples"], key) for v in ("a1", "b1"))
+                if a is not None and b is not None:
+                    cases.append({"case": "router", "metric": key, "better": "lower",
+                                  "base": a, "commit": b,
+                                  "delta": round(100 * (b / a - 1), 2) if a else None,
+                                  "low": None, "high": None})
+        else:
+            answer = judge.verdict({role: h}, s["cases"])[0]
+            crashes = len([c for c in h["crashes"] if c["v"] == "b1"])
+            errors = len([e for e in h["errors"] if e["v"] == "b1"])
+            for case, r in judge.judge_host(h["rows"], h["metric"]).items():
+                if not r["rounds"]:
+                    continue
+                last = max(x["pass"] for x in h["rows"] if x["case"] == case)
+                rows = [x for x in h["rows"] if x["case"] == case and x["pass"] == last]
+                a, b = (judge.st.median([x[r["metric"]] for x in rows if x["v"] in v])
+                        for v in (("a1", "a2"), ("b1",)))
+                cases.append({"case": case, "metric": r["metric"], "better": "lower",
+                              "base": round(a, 3), "commit": round(b, 3),
+                              **{k: round(r[k], 2) if abs(r[k]) < 1e9 else None
+                                 for k in ("delta", "low", "high")}})
+        suite = "soak" if soak else "release"
+        yield labels[role], suite, {
+            "format": "fu-bench/1", "commit": s["candidate"], "base": s["base"],
+            "base_name": s["base_name"], "src_tree": tree,
+            "time": time.strftime("%Y-%m-%dT%H:%M:%SZ", when), "host": labels[role],
+            "arch": h.get("arch"), "libc": h.get("libc"), "suite": suite,
+            "rounds": 0 if soak else s["rounds"], "state": "ok" if s["full"] or soak else "partial",
+            "answer": answer, "cases": cases, "crashes": crashes, "errors": errors,
+            "wrong_bodies": 0,
+            "note": "%s of %s against %s: %s on this host." % (
+                "Soak" if soak else "Release check", s["version"], s["base_name"], answer)}
+
+
+def write_records(s, directory, labels, tree):
+    when = time.gmtime()
+    for label, suite, record in records(s, labels, tree, when):
+        folder = f"{directory}/{s['candidate'][:12]}"
+        os.makedirs(folder, exist_ok=True)
+        path = f"{folder}/{time.strftime('%Y%m%dT%H%M%SZ', when)}-{label}-{suite}.json"
+        with open(path, "x") as f:  # a record never changes
+            json.dump(record, f, indent=1)
+            f.write("\n")
+        say("record " + path)
+
+
 def check(repo, sha):
     """Exit code of --check: 0 when a full YES covers the server code of sha."""
     found = []
@@ -265,6 +358,8 @@ def main():
     ap.add_argument("--roles", "--role", default=None)
     ap.add_argument("--check", action="store_true")
     ap.add_argument("--judge", metavar="SUMMARY")
+    ap.add_argument("--soak", type=int, metavar="MINUTES")
+    ap.add_argument("--record", metavar="DIR")
     ap.add_argument("--rounds", type=int, default=FULL_ROUNDS)
     ap.add_argument("--restarts", type=int, default=8)
     ap.add_argument("--cases")
@@ -275,9 +370,12 @@ def main():
     a = ap.parse_args()
     if a.judge:
         with open(a.judge) as f:
-            return report(json.load(f))
+            s = json.load(f)
+        return report_soak(s) if "soak" in s else report(s)
     if not a.candidate:
         ap.error("no candidate")
+    if a.soak is not None and a.soak < 1:
+        ap.error("--soak needs at least a minute")
     if a.rounds < 6:
         ap.error("fewer than 6 rounds give no interval")
     cases = a.cases.split(",") if a.cases else kit.CASES
@@ -299,6 +397,7 @@ def main():
     job = {"base": base, "candidate": sha, "repo": repo.url, "cases": cases,
            "rounds": a.rounds, "restarts": a.restarts, "wait": 60 * a.wait, "busy": a.busy,
            "server_cpu": a.server_cpu, "load_cpu": a.load_cpu,
+           "soak": 60 * a.soak if a.soak else 0,
            "owner": f"release-bench {version} {sha[:12]} from {socket.gethostname()}"}
     with concurrent.futures.ThreadPoolExecutor(len(hosts)) as pool:
         done = dict(zip(roles, pool.map(lambda h: h.run(job, run_id), hosts)))
@@ -308,13 +407,22 @@ def main():
                         and a.restarts >= 8 and "local" not in roles
                         and all(r for r, _ in done.values())),
                "hosts": {role: r for role, (r, _) in done.items() if r}}
-    os.makedirs(f"{RESULTS}/{run_id}")
-    with open(f"{RESULTS}/{run_id}/summary.json", "w") as f:
+    name = "summary.json"
+    if a.soak:  # another name, so --check never reads it
+        name, summary["soak"], summary["full"] = "soak.json", 60 * a.soak, False
+    summary["rounds"] = a.rounds
+    out = f"{RESULTS}/{run_id}" + ("-soak" if a.soak else "")
+    os.makedirs(out)
+    with open(f"{out}/{name}", "w") as f:
         json.dump(summary, f)
     failed = {role: code for role, (r, code) in done.items() if not r}
     for role, code in failed.items():
         say(f"{role}: no result, exit {code}")
-    code = report(summary) if summary["hosts"] else 1
+    show = report_soak if a.soak else report
+    code = show(summary) if summary["hosts"] else 1
+    if a.record and summary["hosts"]:
+        write_records(summary, a.record, {h.role: h.label for h in hosts},
+                      repo.git("rev-parse", sha + ":src").stdout.strip())
     if failed and code != 1 or not summary["hosts"]:
         code = BUSY if BUSY in failed.values() else 3
         print("The answer needs every role: run it again.")
