@@ -34,6 +34,9 @@
 # Method, traps and the reading of the results: docs/perf/scaling-kit.md.
 set -eu
 case ${1:-} in
+    -h|--help) sed -n '2,/^set -eu$/p' "$0" | sed 's/^# \{0,1\}//; $d'; exit 0 ;;
+esac
+case ${1:-} in
     claim|release|build|shim|sweep|locks|profile|stop|watch|fetch) ;;
     *) awk 'NR > 1 { if ($0 == "set -eu") exit; print }' "$0"; exit 2 ;;
 esac

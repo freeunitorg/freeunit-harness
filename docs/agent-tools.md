@@ -56,9 +56,9 @@ All three read `.agents/skills`, so one `skills/` directory linked there serves 
 
 | | agy | dsh | OpenCode |
 |---|---|---|---|
-| One shot | `agy -p "$(cat prompt.md)" --output-format json --model gemini-3.8-flash-medium` from the project directory; `--add-dir` for more | `dsh --profile headless --json - < prompt.md` from the project directory; run `npx @deepseek-ai/dsh` while it is not on PATH | `opencode run --dir <dir> --agent <a> -m <provider/model> --format json -f prompt.md "<message>"` |
+| One shot | `agy -p "$(cat prompt.md)" --output-format json --model gemini-3.8-flash-medium` from the project directory; `--add-dir` for more | `dsh --profile headless --json - < prompt.md` from the project directory; run `npx @deepseek-ai/dsh` while it is not on PATH | `opencode run --standalone --agent <a> -m <provider/model> --format json < prompt.md` from the project directory (2.6.7 has no `--dir`); for votes of several models `tools/model-quorum` |
 | Output | `text`, `json`, `stream-json`; `--json-schema` forces a result shape | final text, or `--json` events (`session`, `tool_call`, `final`); strings capped at 8 KiB; reasoning goes to stderr | formatted text, or `--format json` raw events |
-| Exit codes | docs: 0 ok, 1 error, 2 unsupported streaming. The installed changelog says a mid-run model error exits 3 with an `AGY_ERROR` line on stderr, so the docs are stale | 0 only for a completed turn, else 1 | not documented (unverified); parse the JSON events and wrap in `timeout` |
+| Exit codes | docs: 0 ok, 1 error, 2 unsupported streaming. The installed changelog says a mid-run model error exits 3 with an `AGY_ERROR` line on stderr, so the docs are stale | 0 only for a completed turn, else 1 | run here with 2.6.7: 0 for a finished answer, 1 when the provider refuses, with an `error` event in the JSON. A finished answer can still be empty, so read the text; wrap in `timeout` |
 | Caps | `--print-timeout`, `--effort`; no turn or token flag in `agy --help` (run here) | no turn budget (docs list it as a limit); per-request `maxTokens` in config; wrap in `timeout` | agent `steps`; no token flag; `opencode stats` reports cost afterwards |
 | Unattended permissions | unapproved tools are soft-denied; allow list in `settings.json`; `--dangerously-skip-permissions` | preset sets sandbox and approval together; what headless does with an `ask` approval is unverified | `--auto` approves all but denied rules; prefer deny rules in the agent |
 | Sources | https://antigravity.google/docs/cli/headless | https://www.npmjs.com/package/@deepseek-ai/dsh-headless | https://opencode.ai/docs/cli/ |
@@ -233,7 +233,7 @@ for dsh or Codex (they read `AGENTS.md`, `.agents/skills` and the local twins), 
 ## 11. Not verified
 
 - agy `-p` stdout when piped, on 1.2.16 (issue 76 is against 1.0.0); I made no agy or dsh model call.
-- dsh headless with an `ask` approval; `DSH_TOOLS_MODE` selecting `ptc`; OpenCode `run` exit codes; a
+- dsh headless with an `ask` approval; `DSH_TOOLS_MODE` selecting `ptc`; a
   missing file under `instructions`.
 - agy's precedence between `GEMINI.md` and `AGENTS.md`; a gitignored `.agents/rules/local.md`.
 - Google's data terms and agy quotas; agy tool-call reliability; whether PhpStorm's AI Assistant is

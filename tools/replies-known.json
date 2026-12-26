@@ -1,0 +1,4 @@
+[
+  {"name": "trailer-model", "match": "reviewers\\.txt|check-trailers", "listed": "(?:Co-Authored-By:|unknown model|entry for|canonical)\\s*['`\"]?([A-Z][\\w-]*(?: [A-Z0-9][\\w-]*(?:\\.\\w+)*)*)",
+   "why": "the model is in tools/reviewers.txt; the reviewer used an old copy of the harness"}
+]

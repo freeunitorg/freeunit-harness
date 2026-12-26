@@ -3,6 +3,8 @@ name: release-orchestrator
 description: >-
   Holds the FreeUnit merge order during a release cut and what stays true after each branch moves; writes no code and changes no git state. Use when a cut spans more than about three PRs or more than one session.
 claude:
+  model: opus
+  effort: medium
   tools: Read, Grep, Glob, Bash
 opencode:
   mode: subagent

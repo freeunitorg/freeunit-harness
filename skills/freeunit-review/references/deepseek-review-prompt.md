@@ -43,7 +43,8 @@ Never inflate severity to get attention, and never downgrade a verified defect.
 
 ## Output format
 
-1. One-line verdict: "Blockers: N, important: N, minor: N" and whether it is ready to merge.
+1. First line: "Review of <head SHA>, <repo>#<number>". Second line: "Blockers: N, important: N, minor: N" and whether it is ready to merge.
+   `tools/replies` and `tools/signals` read these two lines and the `[severity] file:line` headings.
 2. Findings, ordered by severity. Each finding has a heading with its tag, then file:line, what is wrong, the evidence, and a suggested fix.
 3. "Not covered by tests" list (may be empty, but always present).
 4. "Master and CI" section: conflict status, and red jobs with their cause.

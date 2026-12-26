@@ -8,6 +8,10 @@ The workflow is `.github/workflows/ci.yml`. It runs on every pull request and on
 every push to `main`. Each job calls an entry point that also runs on your
 machine, so you can run the same check before you push.
 
+A second workflow, `.github/workflows/your-machine.yml`, runs the job of
+[quests/your-machine](../quests/your-machine/README.md) on Linux, macOS and Windows.
+It starts on a pull request that changes that quest, and once a week.
+
 ## Jobs
 
 | Job | Command | What fails it |
@@ -44,6 +48,10 @@ Notes:
   to see more. CI installs
   shellcheck 0.11.0 from its GitHub release and checks the sha256 first.
   Portability rules are in [shell.md](shell.md).
+
+The workflow `.github/workflows/first-evening.yml` runs `tools/quest-walk.py`: it walks through
+[quests/first-evening](../quests/first-evening/README.md) with a real FreeUnit in Docker. It starts
+when that quest changes, once a week, and by hand for a new image.
 
 ## Safety
 

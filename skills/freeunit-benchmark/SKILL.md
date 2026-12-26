@@ -22,6 +22,9 @@ tools/bench-engines.sh before /path/to/build-a after /path/to/build-b 4
 
 ## What matters
 
+**Keep the result with its commit.** Every run leaves a record, a bad one too:
+`docs/perf/release-bench.md`, section "Keep every result".
+
 **Establish the noise floor first.** Point both slots at the *same* build and
 run the identical matrix. Whatever spread that A/A run shows is the smallest
 difference you are entitled to call real:

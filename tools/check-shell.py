@@ -64,6 +64,9 @@ def shell_part(data):
 def main(argv):
     severity, listing = "warning", False
     args = argv[1:]
+    if args in (["-h"], ["--help"]):
+        print(__doc__.strip())
+        return 0
     while args:
         a = args.pop(0)
         if a == "--severity" and args:

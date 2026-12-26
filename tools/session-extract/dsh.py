@@ -3,6 +3,7 @@
 Trap: an assistant/message line holds usage twice (data.usage and a copy in data.stream[].chunk.usage); read data.usage only."""
 import glob, json, os, subprocess, sys
 sys.path.insert(0, os.path.dirname(__file__)); import common
+common.show_help(__doc__)
 
 path = sys.argv[1] if len(sys.argv) > 1 else common.newest(glob.glob(os.path.expanduser("~/.dsh/sessions/*/*/session.v4.jsonl.zstd")))
 rec = common.new("dsh", "dsh-session", os.path.basename(os.path.dirname(path)).replace("session-", ""))

@@ -3,6 +3,7 @@
 Trap: token_count.total_token_usage is cumulative; take the last one, never sum. Also carries rate_limits (quota)."""
 import glob, json, os, sys
 sys.path.insert(0, os.path.dirname(__file__)); import common
+common.show_help(__doc__)
 
 path = sys.argv[1] if len(sys.argv) > 1 else common.newest(glob.glob(os.path.expanduser("~/.codex/sessions/*/*/*/rollout-*.jsonl")))
 rec = common.new("codex", "codex-rollout", os.path.basename(path).rsplit("-", 5)[-5] if "-" in path else path)

@@ -23,6 +23,9 @@
 #
 # Docs: docs/perf/perf-lab.md
 set -u
+case ${1:-} in
+    -h|--help) sed -n '2,/^set -u$/p' "$0" | sed 's/^# \{0,1\}//; $d'; exit 0 ;;
+esac
 HARNESS=$(cd "$(dirname "$0")/.." && pwd)
 say() { printf 'perf-job: %s\n' "$*" >&2; }
 usage_die() { say "$*"; exit 2; }

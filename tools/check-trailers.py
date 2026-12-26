@@ -23,8 +23,12 @@ Rules (AGENTS.md, "Conventions here", the Trailers item):
   for example "Co-Authored-By: Claude Opus 5.5 (claude 2.1.302)"; other models carry no address.
 - In a comment (-c), no model carries an address: no "<...>", no email address
   and no "@" in the model name. Another "@" in the harness is accepted.
+- A comment may add "Harness: <name>" and "Tools: <list>" lines in the same
+  trailer block. They take a non-empty value. Muse signs in one line:
+  "Reviewed-by: Muse Spark 1.3 (Muse)", like agy and dsh sign model (harness).
 - Trailers sit in the last paragraph, one per line, with no blank line between them
-  and no text after them.
+  and no text after them. A body may quote a signature line: the subject, and any
+  paragraph but the last one that also holds prose, are not checked.
 - Claude-Session trailers are not allowed.
 Exit 0 when clean, 1 on a violation, 2 on usage or a missing list.
 """
@@ -39,6 +43,7 @@ ADDR = "<noreply@anthropic.com>"
 # "(claude 2.1.302)": the Claude Code version that ran the model; stands in for the address.
 CLAUDE_VER = re.compile(r"\(claude \d+\.\d+\.\d+\)$")
 KEYS = ("co-authored-by", "reviewed-by")
+EXTRA_KEYS = {"harness": "Harness", "tools": "Tools"}
 # An email address: a plain or quoted local part, "@", then a domain with a dot whose
 # last label starts with a letter, or an address literal such as "[192.0.2.1]".
 # Unicode counts on both sides. "agent@lab", "x@y" and "dsh@0.2.1" are not addresses.
@@ -97,14 +102,33 @@ def check(text, canon, alias, comment=False):
     """Return a list of problems in a commit message or comment body."""
     problems = []
     lines = text.rstrip().split("\n")
+    # Skip the subject and quoted signatures. A blank line closes a paragraph,
+    # so the last one is never skipped.
+    skip, para = set() if comment else {1}, []
+    for i, line in enumerate(lines, 1):
+        if line.strip():
+            para.append(i)
+            continue
+        if not all(re.match(r"[A-Za-z-]+:", lines[j - 1]) for j in para):
+            skip.update(para)
+        para = []
     found = []
     for i, line in enumerate(lines, 1):
+        if i in skip:
+            continue
         m = re.match(r"^([A-Za-z-]+):\s*(.*)$", line)
         if not m:
             continue
         key, value = m.group(1), m.group(2).strip()
         if key.lower() == "claude-session":
             problems.append("line %d: Claude-Session trailers are not allowed" % i)
+            continue
+        if key.lower() in EXTRA_KEYS:
+            found.append(i)
+            if key != EXTRA_KEYS[key.lower()]:
+                problems.append("line %d: spell the key %s" % (i, EXTRA_KEYS[key.lower()]))
+            if not value:
+                problems.append("line %d: %s takes a value" % (i, EXTRA_KEYS[key.lower()]))
             continue
         if key.lower() not in KEYS:
             continue
@@ -150,6 +174,9 @@ def check(text, canon, alias, comment=False):
 
 
 def main(argv):
+    if argv[1:] in (["-h"], ["--help"]):
+        print(__doc__.strip())
+        return 0
     if len(argv) == 3 and argv[1] in ("-f", "-c"):
         src = argv[2]
     elif len(argv) == 2 and argv[1] not in ("-f", "-c"):

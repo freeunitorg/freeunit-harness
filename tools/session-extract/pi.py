@@ -3,6 +3,7 @@
 One usage object per assistant message (no double count); usage.cost.total is Pi's own price estimate."""
 import glob, json, os, sys
 sys.path.insert(0, os.path.dirname(__file__)); import common
+common.show_help(__doc__)
 
 path = sys.argv[1] if len(sys.argv) > 1 else common.newest(glob.glob(os.path.expanduser("~/.pi/agent/sessions/*/*.jsonl")))
 rec = common.new("pi", "pi-session", os.path.basename(path).split("_")[-1].split(".")[0])
