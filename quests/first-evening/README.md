@@ -14,15 +14,6 @@ useful to us: see [Tell us](#tell-us).
 
 ## Where to do it
 
-**In the browser.** You need a GitHub account.
-
-[![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/freeunitorg/freeunit-harness?quickstart=1)
-
-GitHub opens an editor with a terminal, a window where you type commands. The first
-start takes a few minutes. Codespaces has a
-[free monthly allowance](https://docs.github.com/en/billing/concepts/product-billing/github-codespaces).
-Stop or delete the codespace when you finish, so that it does not use it up.
-
 **On your computer.** You need git and [Docker](https://docs.docker.com/get-started/get-docker/),
 on Linux, macOS or WSL in Windows.
 
@@ -31,29 +22,57 @@ git clone https://github.com/freeunitorg/freeunit-harness.git
 cd freeunit-harness
 ```
 
-In both cases, go to the folder of this evening:
+Then go to the folder of this evening. Type this in the same terminal and press Enter:
 
 ```sh
 cd quests/first-evening
 ```
 
+**In one container.** With only Docker, on a laptop, a server or in a cloud, the server
+and the files of quests 2 and 3 fit into one image. It is not published yet, so build it from this folder:
+
+```sh
+docker build -t freeunit-evening .
+docker run -d --name evening -p 127.0.0.1:8080:8080 freeunit-evening
+```
+
+Open <http://localhost:8080/>. Then try quest 3 and send a broken file:
+
+```sh
+docker exec evening ./evening apply configs/broken-1.json
+```
+
+FreeUnit refuses it and names the line. This is how it should be. When you finish, stop
+the container and remove it:
+
+```sh
+docker rm -f evening
+```
+
+To edit your page and the settings in quests 2 and 3, use `./evening start` as below: it
+shows FreeUnit the files of this folder.
+
+**Only a browser?** Do the warm-up and quest 1. Quests 2 and 3 start a real server, and it
+needs a computer with Docker.
+
 ## Warm-up, if you like
 
-The [city map](https://claude.ai/artifact/SsctSW2zTyuQwVaiyrH7az) is a short walk in the browser: the parts of FreeUnit
+The [city map](https://freeunit.andypost.dev/town/) is a short walk in the browser: the parts of FreeUnit
 are places and residents of a city. You need nothing for it, and you can skip it. The
 walk stops at the 3D map with the same task as quest 1, so if you did it there, start
 here with [quest 2](#quest-2-start-the-server).
 
 ## Quest 1. Follow a request
 
-Open the [3D map of FreeUnit](https://claude.ai/artifact/6439ppbEhypfMdUKHPXBbW) and
-play the scenario **Request**. Each cloud is a part of the server, and the sparks
-between them are messages.
+Open the [3D map of FreeUnit](https://freeunit.andypost.dev/town/freeunit-3d/) and
+watch the scenario **Request**. It starts by itself and repeats; the button **Request** at the
+bottom starts it again, and **Pause** stops it. Each cloud is a part of the server, and the
+sparks between them are messages. The text at the bottom says what happens now.
 
 Watch for two things: where the request goes when an application has to work, and
 where it goes when the answer is only a file.
 
-**Done when** you can tell the way of a request in three sentences, without looking.
+**Done when** you can tell the way of a request in three sentences, in your own words.
 
 *Easier:* point at the clouds in the right order.
 *Harder:* find the place where a request waits for its turn.
@@ -65,8 +84,7 @@ where it goes when the answer is only a file.
 ```
 
 The first time, Docker downloads FreeUnit. At the end you see
-`FreeUnit is running` and an address. Open <http://localhost:8080/>. In Codespaces,
-open the **Ports** tab and choose the address of port 8080.
+`FreeUnit is running` and an address. Open <http://localhost:8080/>.
 
 You see "Hello, I am running". Now open `page/index.html` in the editor, change the
 words, save, and reload the page.
@@ -92,11 +110,13 @@ this file are broken, each in its own way.
 ```
 
 FreeUnit refuses the file and tells you the line. Reload your page: it still works,
-because the server keeps the last good settings. Repair the file and apply it again,
-until the answer is `Reconfiguration done.`
+because the server keeps the last good settings. Open `configs/broken-1.json` in the editor
+and look at the line from the message and at the lines above it: the mistake is often a little
+earlier. Repair it, save the file and run the same command again, until the answer is
+`Reconfiguration done.`
 
 **Second.** Do the same with `configs/broken-2.json`. Now the message names a place in
-the settings, not a line.
+the settings, not a line. Find the same word in the file.
 
 **Third.** Apply `configs/broken-3.json`. FreeUnit accepts it, but the page is gone.
 The settings are correct by their form, and still wrong. Compare the file with
@@ -124,7 +144,7 @@ stopped you and what you saw. "I did not understand this word" is a good report.
 
 | You see | Do this |
 |---|---|
-| `Docker does not answer` | Start Docker and wait a minute. In a new codespace, wait until the setup has finished. |
+| `Docker does not answer` | Start Docker and wait a minute. |
 | `port is already allocated` or `address already in use` | Another program has port 8080. Use another one: `PORT=8081 ./evening start`, and open that port. |
 | `FreeUnit is already running` | `./evening stop`, then start again. |
 | The page has not changed | Save the file, then reload. |

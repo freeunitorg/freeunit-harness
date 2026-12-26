@@ -1,0 +1,41 @@
+# Walks through quests/first-evening with a real FreeUnit. When the quest changes,
+# once a week, because the image comes from outside, and by hand for a new image.
+name: first-evening
+
+on:
+  pull_request:
+    paths:
+      - quests/first-evening/**
+      - tools/quest-walk.py
+      - .github/workflows/first-evening.yml
+  schedule:
+    - cron: "37 5 * * 1"
+  workflow_dispatch:
+    inputs:
+      image:
+        description: The FreeUnit image to walk with
+        default: ghcr.io/freeunitorg/freeunit:latest-minimal
+
+permissions:
+  contents: read
+
+concurrency:
+  group: first-evening-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  walk:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Walk
+        env:
+          IMAGE: ${{ inputs.image || 'ghcr.io/freeunitorg/freeunit:latest-minimal' }}
+        run: tools/quest-walk.py --image "$IMAGE"

@@ -45,6 +45,10 @@ Notes:
   shellcheck 0.11.0 from its GitHub release and checks the sha256 first.
   Portability rules are in [shell.md](shell.md).
 
+The workflow `.github/workflows/first-evening.yml` runs `tools/quest-walk.py`: it walks through
+[quests/first-evening](../quests/first-evening/README.md) with a real FreeUnit in Docker. It starts
+when that quest changes, once a week, and by hand for a new image.
+
 ## Safety
 
 - The workflow uses no secrets. The token has `contents: read` only, and
