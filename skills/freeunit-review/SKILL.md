@@ -62,9 +62,12 @@ a directory or a socket by its path, answer these questions:
   on a different file.
 - Which mode and owner does the file have from its first moment? A `chmod()`
   after the create leaves a gap. Give the mode to the create call, or set
-  `umask()` around it.
+  `umask()` around it. The umask belongs to the whole process, not to the
+  thread: set it only where no other thread can create a file in between.
 - Can the change go through a descriptor of the file in place of the path? A
   call by path also needs an answer for a symbolic link and for a hard link.
+  For a Unix socket it cannot: on Linux, `fchmod()` on the socket descriptor
+  does not change the file that `bind()` made.
 - Can another user guess a temporary name? Create it with `O_CREAT|O_EXCL`.
 - Which error path leaves the file behind? Follow each exit after the create.
 
