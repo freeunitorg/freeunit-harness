@@ -24,7 +24,8 @@ Rules (AGENTS.md, "Conventions here", the Trailers item):
 - In a comment (-c), no model carries an address: no "<...>", no email address
   and no "@" in the model name. Another "@" in the harness is accepted.
 - A comment may add "Harness: <name>" and "Tools: <list>" lines in the same
-  trailer block, for example "Harness: Muse". They take a non-empty value.
+  trailer block. They take a non-empty value. Muse signs in one line:
+  "Reviewed-by: Muse Spark 1.3 (Muse)", like agy and dsh sign model (harness).
 - Trailers sit in the last paragraph, one per line, with no blank line between them
   and no text after them.
 - Claude-Session trailers are not allowed.

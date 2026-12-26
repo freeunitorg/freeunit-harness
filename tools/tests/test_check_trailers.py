@@ -48,13 +48,13 @@ class TrailerTest(unittest.TestCase):
 
     def test_comment_block_with_harness_line(self):
         self.assertEqual(self.problems("Review.\n\nReviewed-by: DeepSeek V4.1 Flash\nHarness: DeepSeek Harness\nTools: bash, read\n"), [])
-        self.assertEqual(self.comment("Review.\n\nReviewed-by: Muse Spark 1.3\nHarness: Muse\nTools: bash, read\n"), [])
+        self.assertEqual(self.comment("Review.\n\nReviewed-by: Muse Spark 1.3 (Muse)\nTools: bash, read\n"), [])
         self.assertIn("spell the key Harness", self.comment("x\n\nReviewed-by: Muse Spark 1.3\nharness: Muse\n")[0])
         self.assertIn("Harness takes a value", self.comment("x\n\nReviewed-by: Muse Spark 1.3\nHarness:\n")[0])
         self.assertTrue(any("text after" in q for q in self.comment("x\n\nHarness: Muse\n\nThanks.\n")))
 
     def test_desk_agents(self):
-        lines = ("Muse Spark 1.3", "Dot", "Grok 4.7", "Grok Bot", "Gemini 4 Helium medium (agy 1.5.32)", "DeepSeek V4.1 Flash (dsh 0.3.0-rc.3)", "Codex")
+        lines = ("Muse Spark 1.3 (Muse)", "Dot", "Grok 4.7", "Grok Bot", "Gemini 4 Helium medium (agy 1.5.32)", "DeepSeek V4.1 Flash (dsh 0.3.0-rc.3)", "Codex")
         text = "x\n\n" + "".join("Reviewed-by: %s\n" % l for l in lines)
         self.assertEqual(self.problems(text + "Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>\n"), [])
         for line in lines:
