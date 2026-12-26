@@ -5,15 +5,18 @@
   inbox take            read bus lines of another machine from stdin; keep the new ones that are signed by a known sender
 Sender comes from INBOX_SENDER (role@tool, e.g. orchestrator@claude). When it is unset, the sender is agent@claude
 inside a Claude Code session (CLAUDE_CODE_SESSION_ID is set), else <USER>@sh. Log path from INBOX_LOG.
+INBOX_ID=uuid7 writes a UUID version 7 as the id of a new line, instead of 6 hex characters; both forms are always read.
 --task adds "task":"<id>" to the tail and appends the same line to that task file (tools/task, docs/task-ledger.md).
 INBOX_KEY=<private ssh key> signs each line that is sent ("sig" in the tail). INBOX_SIGNERS=<file> names the known
 senders for take, in the format of ssh-keygen's allowed_signers. take exits 1 when it refused a line.
 A usage error exits 2. A bus line that does not parse is skipped with one warning on stderr."""
-import datetime, fcntl, hashlib, importlib.machinery, importlib.util, json, os, re, subprocess, sys, tempfile
+import datetime, fcntl, hashlib, importlib.machinery, importlib.util, json, os, re, subprocess, sys, tempfile, time, uuid
 HERE = os.path.dirname(os.path.abspath(__file__))
 LOG = os.environ.get("INBOX_LOG") or os.path.join(HERE, "..", "run", "inbox", "bus.log")
 KINDS = ("fact", "request", "ack", "finding", "claim")
-LINE = re.compile(r"^(\S+Z) (\S+@\S+) (fact|request|ack|finding|claim) ([0-9a-f]{6}) (.*)$")   # new lines
+# A message id is 6 hex characters, or a UUID version 7 (RFC 9562) when INBOX_ID=uuid7.
+ID = r"(?:[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|[0-9a-f]{6})"
+LINE = re.compile(r"^(\S+Z) (\S+@\S+) (fact|request|ack|finding|claim) (%s) (.*)$" % ID)   # new lines
 LEGACY = re.compile(r"^(\S+Z) (\S+): (.*)$")                                                 # <ts> <who>: <text>
 
 def parse(line):
@@ -80,6 +83,15 @@ def locked():                                                     # one writer a
     os.makedirs(os.path.dirname(os.path.abspath(LOG)), exist_ok=True)
     f = open(LOG + ".lock", "w"); fcntl.flock(f, fcntl.LOCK_EX); return f
 
+LAST_ID = 0                                                        # keeps the ids of one process in order inside a millisecond
+
+def new_id():                                                     # 48 bits of Unix milliseconds, then random; the standard library has uuid7 from 3.14 only
+    global LAST_ID
+    b = bytearray((time.time_ns() // 1_000_000).to_bytes(6, "big") + os.urandom(10))
+    b[6] = 0x70 | (b[6] & 0x0F); b[8] = 0x80 | (b[8] & 0x3F)      # version 7, variant 10
+    LAST_ID = max(int.from_bytes(b, "big"), LAST_ID + 1)
+    return str(uuid.UUID(int=LAST_ID))
+
 def compose(kind, text, tail=None, ts=None):                       # validate one message; return (id, line)
     if kind not in KINDS: sys.exit(f"kind must be one of {KINDS}")
     try:
@@ -88,7 +100,8 @@ def compose(kind, text, tail=None, ts=None):                       # validate on
     if "\n" in text or len(text) > 500: sys.exit("one line, at most 500 characters; put more in a file and send its path")
     if not (text + (tail or "")).isprintable(): sys.exit("printable characters only: no tab, carriage return or other control character")
     ts = ts or datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"); who = sender()
-    mid = hashlib.sha256(f"{ts} {who} {kind} {text}{tail}{os.getpid()}".encode()).hexdigest()[:6]
+    if os.environ.get("INBOX_ID") == "uuid7": mid = new_id()     # opt in: a reader from before the change skips such a line
+    else: mid = hashlib.sha256(f"{ts} {who} {kind} {text}{tail}{os.getpid()}".encode()).hexdigest()[:6]
     return mid, sign(f"{ts} {who} {kind} {mid} {text}" + (f" {tail}" if tail else ""))
 
 def append(line):
@@ -105,7 +118,7 @@ def send(kind, text, tail=None, task=None):
     print(mid)
 
 def since(lines, cursor):                                         # by id: lines after it; by timestamp: lines at or after it
-    by_id = re.fullmatch(r"[0-9a-f]{6}", cursor) is not None
+    by_id = re.fullmatch(ID, cursor) is not None
     hit = [i for i, l in enumerate(lines) if (parse(l) or {}).get("id" if by_id else "ts", "") >= cursor] if not by_id else [i for i, l in enumerate(lines) if (parse(l) or {}).get("id") == cursor]
     return lines[hit[0] + (1 if by_id else 0):] if hit else []
 

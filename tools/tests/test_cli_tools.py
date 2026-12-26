@@ -9,6 +9,7 @@ sys.dont_write_bytecode = True
 TOOLS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 INBOX, HOSTS = os.path.join(TOOLS, "inbox"), os.path.join(TOOLS, "hosts")
 EXTRACT = os.path.join(TOOLS, "session-extract")
+UUID7 = "[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"
 
 
 class CliTest(unittest.TestCase):
@@ -50,6 +51,33 @@ class CliTest(unittest.TestCase):
         self.assertEqual(self.inbox("tail", "1").stdout.splitlines(), lines[1:])
         self.assertEqual(self.inbox("since", mid).stdout.splitlines(), lines[1:])
         self.assertEqual(self.inbox().stdout.splitlines(), lines)
+
+    def test_inbox_uuid_ids_are_opt_in_and_short_ids_still_work(self):
+        old = "2026-10-08T00:00:00Z tester@sh fact abcdef an old line"
+        with open(self.bus, "w") as f:
+            f.write(old + "\n")
+        self.env["INBOX_ID"] = "uuid7"
+        ids = [self.inbox("send", "fact", "same text").stdout.strip() for _ in range(2)]
+        time.sleep(0.002)
+        ids.append(self.inbox("send", "fact", "same text").stdout.strip())
+        self.assertEqual(len(set(ids)), 3)
+        self.assertLess(max(ids[:2]), ids[2])                        # the order of the ids is the order of time
+        for mid in ids:
+            self.assertRegex(mid, "^%s$" % UUID7)
+            self.assertAlmostEqual(int(mid.replace("-", "")[:12], 16) / 1000, time.time(), delta=60)
+        self.assertEqual(len(self.inbox("since", "abcdef").stdout.splitlines()), 3)
+        self.assertEqual(self.inbox("ack", "abcdef").returncode, 0)
+        self.assertEqual(len(self.inbox("tail").stdout.splitlines()), 5)
+
+    def test_inbox_since_and_ack_take_a_uuid_between_short_ids(self):
+        first = self.inbox("send", "fact", "a").stdout.strip()
+        mid = self.run_cmd(sys.executable, INBOX, "send", "fact", "b", env={"INBOX_ID": "uuid7"}).stdout.strip()
+        last = self.inbox("send", "fact", "c").stdout.strip()
+        self.assertRegex(mid, "^%s$" % UUID7)
+        self.assertEqual([len(first), len(last)], [6, 6])
+        self.assertEqual([l.split()[3] for l in self.inbox("since", mid).stdout.splitlines()], [last])
+        self.assertEqual(self.inbox("ack", mid).returncode, 0)
+        self.assertTrue(self.inbox("tail", "1").stdout.rstrip().endswith(f' ack {{"re": "{mid}"}}'))
 
     def test_inbox_warns_once_per_bad_line(self):
         good = "2026-10-08T00:00:00Z tester@sh fact abcdef fine"

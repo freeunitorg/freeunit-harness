@@ -13,7 +13,7 @@ one per machine, gitignored.
 | `ts` | UTC, `2026-10-07T01:43:59Z`, no spaces | sorts as text; `since <ts>` needs no parser |
 | `role@tool` | role from the table below, tool from `claude codex dsh pi opencode agy sh`; a session suffix is allowed: `reviewer@dsh.c08ec7ff` | readers address a role, not a session name |
 | `kind` | one of `fact request ack finding claim` | a reader can filter with `awk '$3=="request"'` |
-| `id` | 6 hex characters, made by `tools/inbox send` | acks and threads in a flat log |
+| `id` | 6 hex characters, or a UUID version 7 (RFC 9562) when the writer has `INBOX_ID=uuid7`; made by `tools/inbox` | acks and threads in a flat log; a UUID does not repeat and sorts by the time it was made, to the millisecond |
 | free text | one line, at most 500 characters, no newline; anything longer goes to a file under `run/inbox/` and the line carries its path | the log stays readable with `tail` |
 | json tail | optional, starts at the last ` {"` on the line, must parse as a JSON object; readers ignore unknown keys | a sender adds fields without breaking anyone |
 
@@ -103,6 +103,15 @@ parses. It leaves the free text alone. `INBOX_LOG` points it at another file, wh
 the examples above were made. Exit 1 on a bad kind or a bad tail. `send ... --task <id>` adds
 `"task":"<id>"` to the tail and appends the same line to that task file, through the code
 `tools/task` uses; it exits 1 when the task does not exist.
+
+**Turning UUIDs on.** 6 hex characters can repeat after some thousands of lines, so UUIDs are meant to replace them. A tool
+from before this change does not read a line with a UUID: `tail` and `since` warn and skip it (the line stays in the log),
+`take` and `post take` refuse it with a message and do not store it, and `checked take` skips it without a word. So first
+update the harness on every machine that reads the bus, then set `INBOX_ID=uuid7` for the writers. The five examples
+above keep their short ids.
+
+Before going back to an older tool, set every cursor file (`run/inbox/cursor-<role>`) to a short id or a time. The older
+`since` takes a UUID for a time, gives all the lines again, also the read ones, and exits 0.
 
 ## Readers that sleep
 
