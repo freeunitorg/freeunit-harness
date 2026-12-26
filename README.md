@@ -132,6 +132,25 @@ references; it prints how many it skipped. `abi` compares the declared exports w
 the global symbols of `sbin/unitd`, `lib/libunit.a`, `lib/libnxt.a` and the module
 `.so` files. Treat `dead` as a candidate list to read, not as proof.
 
+### Functions around a slice
+
+`tools/unit-callees` prints the names and places of the functions that a slice of the
+C code calls and is called by, to paste into the brief of a reviewer who reads only
+that slice:
+
+```bash
+tools/unit-callees index                          # HEAD of ./src; --src and --ref for others
+tools/unit-callees show src/nxt_port.c:600-710    # callees two calls deep, direct callers
+```
+
+It needs clang. `index` clones the commit into a temporary directory and compiles it
+there to LLVM IR (about 10 seconds), so the source tree is not touched and uncommitted
+changes are not seen. Unlike `unit-registry` it follows calls through struct fields,
+such as a state table, and marks functions that may return NULL or -1, or that return
+nothing and hide a failure. A pointer call can list too many functions, or miss one;
+calls with no known target are listed at the end. Language modules are not indexed.
+It says nothing about threads or about who frees an object.
+
 ### Local gates before a push
 
 `tools/gates/run-gates` runs eight gates against a FreeUnit checkout. Each gate prints
