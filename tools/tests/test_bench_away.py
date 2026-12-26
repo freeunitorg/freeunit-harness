@@ -4,7 +4,11 @@ import os
 import subprocess as sp
 import sys
 import tempfile
+import argparse
+import hashlib
+import io
 import unittest
+from unittest import mock
 
 TOOL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "bench-away.py")
 spec = importlib.util.spec_from_file_location("bench_away", TOOL)
@@ -63,6 +67,44 @@ class Refusals(unittest.TestCase):
         r = sp.run([sys.executable, TOOL, "host"], stderr=sp.PIPE, text=True, timeout=60)
         self.assertEqual(r.returncode, 1)
         self.assertIn("--disposable", r.stderr)
+
+
+class Run(unittest.TestCase):
+    """cmd_run with an ssh that runs the command here."""
+
+    def run_session(self, results):
+        with tempfile.TemporaryDirectory() as tmp:
+            far, out = os.path.join(tmp, "far"), os.path.join(tmp, "out")
+            os.makedirs(far)
+            bundle, ssh = os.path.join(tmp, "bundle"), os.path.join(tmp, "ssh")
+            files = {bundle: "b", far + "/log": "", far + "/exit": "7\n",
+                     ssh: '#!/bin/sh\nfor c; do :; done\n[ "$c" = "sh -c \'id -u\'" ] && echo 0 && exit 0\neval "$c"\n'}
+            files[far + "/bundle.sha"] = away.sha256(bundle) if os.path.exists(bundle) else \
+                hashlib.sha256(b"b").hexdigest()
+            if results:
+                files[far + "/results.tar.gz"] = "r"
+            for path, text in files.items():
+                with open(path, "w") as f:
+                    f.write(text)
+            os.chmod(ssh, 0o755)
+            args = argparse.Namespace(host="h", bundle=bundle, plan="quick", hours=1, results=out)
+            said = io.StringIO()
+            with mock.patch.object(away, "FAR", far), \
+                    mock.patch.dict(os.environ, PATH=tmp + os.pathsep + os.environ["PATH"]), \
+                    mock.patch.object(away, "say", lambda s: said.write(s + "\n")):
+                code = away.cmd_run(args)
+            return code, said.getvalue(), os.listdir(out) if os.path.isdir(out) else []
+
+    def test_a_failed_session_says_so_and_reminds(self):
+        code, said, got = self.run_session(results=False)
+        self.assertEqual((code, got), (7, []))
+        self.assertIn("no results", said)
+        self.assertIn("still costs money", said)
+
+    def test_results_are_copied(self):
+        code, said, got = self.run_session(results=True)
+        self.assertEqual((code, len(got)), (7, 1))
+        self.assertIn("NOW DELETE", said)
 
 
 if __name__ == "__main__":

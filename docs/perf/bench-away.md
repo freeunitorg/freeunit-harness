@@ -27,7 +27,8 @@ tools/bench-away.py run root@<machine> run/away.tar.gz --hours 5
 One command copies the bundle, installs the packages, fixes the CPU frequency, measures, and brings the results to
 `run/perf-lab/away/`. A lost connection does not end the session: the same command goes on with it. When the time is
 nearly over, the stages that are left are skipped. The results come back after a failure too, and their checksum is
-compared before you are told to delete the machine.
+compared before you are told to delete the machine. A session that fails before it writes results says so; to start
+again, remove `/srv/fu-away` on the machine and run the same command.
 
 `--plan quick` does every stage once with short runs, in about four minutes. Use it for a rehearsal.
 

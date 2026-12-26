@@ -200,12 +200,22 @@ def cmd_run(a):
                 break
         time.sleep(20 if a.plan == "full" else 3)
 
+    costs = f"the machine {a.host} still costs money; delete it when you have what you need from it."
+    if far(f"test -s {FAR}/results.tar.gz").returncode:
+        say(f"no results: the session failed (exit {code.decode().strip()}), the log is above and in {FAR}/log there. "
+            f"To start again, remove {FAR} on the machine and run this command again.")
+        say(costs)
+        return int(code) or 1
     os.makedirs(a.results, exist_ok=True)
     name = os.path.join(a.results, "away-%s.tar.gz" % time.strftime("%Y%m%dT%H%M%S"))
     with open(name, "wb") as f:
-        far(f"cat {FAR}/results.tar.gz", stdout=f, check=True)
-    if sha256(name) != far(f"sha256sum < {FAR}/results.tar.gz").stdout.decode().split()[0]:
-        sys.exit(f"{name} is damaged; the results are still on the machine, do not delete it yet")
+        copied = far(f"cat {FAR}/results.tar.gz", stdout=f).returncode == 0
+    remote = far(f"sha256sum < {FAR}/results.tar.gz").stdout.decode().split()
+    if not copied or remote[:1] != [sha256(name)]:
+        os.unlink(name)
+        say("the copy of the results failed or is damaged; they are still on the machine, do not delete it "
+            "yet. Run the same command again.")
+        return 1
     say(f"results: {name}, checked")
     say(f"NOW DELETE THE MACHINE {a.host} with its disks and its IP address. It costs money until then.")
     return int(code)
