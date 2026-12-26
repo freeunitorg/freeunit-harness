@@ -9,7 +9,8 @@
 //
 // Environment: ANTHROPIC_API_KEY, MAX_USD (0.10, for the whole command), SOAK_MINUTES (120; 0: no soak),
 // RECORD (folder for fu-bench/1 records), ROLES (as --roles), REPO (a git directory, for `change`),
-// BENCH_TOOL (release-bench.py), RETRY_SECONDS (600) and RETRIES (3) for a busy host.
+// BENCH_TOOL (release-bench.py), RETRY_SECONDS (600) and RETRIES (3) for a busy host, SERVER_CPU and LOAD_CPU
+// (two physical cores; release-bench takes 0 and 1).
 import { execFileSync, spawn } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -112,7 +113,8 @@ async function measure(kind: 'BENCH' | 'SOAK', args: string[]): Promise<Result> 
   }
 }
 
-const common = () => [...(env.ROLES ? ['--roles', env.ROLES] : []), ...(env.RECORD ? ['--record', env.RECORD] : [])];
+const common = () => Object.entries({ '--roles': env.ROLES, '--record': env.RECORD, '--server-cpu': env.SERVER_CPU, '--load-cpu': env.LOAD_CPU })
+  .flatMap(([option, value]) => (value ? [option, value] : []));
 const EXIT: Record<string, number> = { NO: 1, ERROR: 2, BUSY: 75, UNKNOWN: 3, YES: 0 }; // the first that occurs is the exit code
 
 async function report(results: Record<string, Result>) {
@@ -140,9 +142,11 @@ export async function main([verb, a, b]: string[]): Promise<number> {
     const diff = execFileSync('git', ['-C', env.REPO || '.', 'diff', '--stat=120', '--patch', a, b],
       { encoding: 'utf8', maxBuffer: 1 << 26 });
     if (!diff) throw new Error('no change between these commits');
-    const cases = picked(await ask(
+    const choice = await ask(
       `Choose what to measure for this change, as little as answers "is it slower?". First find the code that runs for each request, connection or message; a change outside of it (start, stop, configuration, error branches, tests, documentation) needs no benchmark. Answer with one \`\`\`json object: {"cases":["at most six names from the list"],"why":"one sentence"}.\n\n${Object.entries(CASES).map(([k, v]) => `${k}: ${v}`).join('\n')}`,
-      diff));
+      diff);
+    if (choice) console.log(`--- the choice of ${MODEL} ---\n${choice.trim()}\n`); // kept, to judge the model later
+    const cases = picked(choice);
     // A diff that was cut may hide the hot path: then "nothing" does not count.
     if (cases && !cases.length && diff.length <= MAX_CHARS) {
       console.log(`FU-BENCH: nothing to measure for this change (the choice of ${MODEL}, not a measurement). Model cost $${spent.toFixed(4)}.`);
