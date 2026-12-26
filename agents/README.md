@@ -54,6 +54,95 @@ found an effect of the change that `medium` missed.
 Source: https://code.claude.com/docs/en/sub-agents, section "Choose an effort
 level", read 2026-12-23.
 
+## Run many agents at once
+
+How to split a study or a fix over several agents. The dated facts are from one
+session on 2026-12-26 with about 25 agents; one session is not a measurement.
+
+**1. Put the context in a file, and keep the prompt short.** One shared brief on
+disk holds the goal, the paths, the commit, the constraints of the server and the
+shape of the report. Each prompt then only names the brief and its own slice. Write
+into the brief what is known already, under "do not rediscover". An agent without it
+reads the same files again: the reports of that day cost 90,000 to 170,000 tokens
+each, and most of that was reading.
+
+**2. Match the model to the job.**
+
+| Job | Model |
+|---|---|
+| find sites, read history, survey other projects, one narrow question | haiku |
+| propose solutions, trace a path over several files | sonnet |
+| design, a prototype with measurements, review of concurrent C | opus or fable |
+| verify the findings that matter, decide, write to GitHub | the main session |
+
+**3. For a decision, give the same brief to two models that do not see each other.**
+For #1273, haiku, sonnet and the main session found the same fix, which made it safe
+to choose. Only sonnet named the two checks that the fix needed. New facts go to
+both in the same words.
+
+**4. Limit the report.** Ask for at most 350 to 600 words, worst finding first, with
+`file:line`, and a mark on each claim: read, run, or guess. The report is all that
+reaches the main session. Long data goes to a file, and the report names it.
+
+**5. Test the worst finding yourself before you tell anybody.** Of nine haiku reports on
+locks, one described a race that could not happen: both sides run on one engine
+thread. One of the surveys gave a wrong scope for an Apache directive.
+
+**6. A report that contradicts you is the valuable one.** The main session had written
+in an issue that a stopped pipe reader stops the router. A haiku report on the history
+said that the log is opened with `O_NONBLOCK`. A test took three minutes: the claim was
+wrong, and the test led to a real defect (#1273). Run the test before you publish, not
+after.
+
+**7. One measurement at a time.** Agents share the CPUs. Give them one lock file
+(`flock <file> <command>`), and tell every agent that does not measure: no builds, no
+load.
+
+**8. Save after each step.** The disk of a cloud session does not stay. Push the branch,
+and put the results in an issue or in `freeunit-exp` in the same turn.
+
+**9. A scout hands over, it does not collect.** The maintainer runs some sessions to
+look for new areas, and a project session that builds. A finding of a scout is done
+when the other session can start without the chat: an issue with the reproduction, the
+place in the code, the options with one recommendation, and what is not known.
+
+**10. Bring what was not asked for, in a form that costs little to refuse.** With each
+result, name what the maintainer may have missed: a decision that the design depends on,
+a risk, a cheaper way, the next place to look. Keep it short, worst first, with one
+recommendation, and ask for one decision. On 2026-12-26 such a list for the access log
+gave the default for a full buffer, and one more check of stderr gave #1273. Look and
+measure without asking. Do not start other work, and do not widen a pull request,
+without a yes.
+
+**11. Split a risky fix: a soft one for the patch release, the full one for the next
+minor.** Ask first whether the full fix changes what a working setup sees: a refused
+value, a block where a call failed at once, a new limit. If not, make one pull request
+to master with the milestone of the patch release. If it does, make two:
+
+| | Soft fix | Full fix |
+|---|---|---|
+| Aim | less harm, or a warning that says what will change; no new failure | the correct behaviour |
+| Base and milestone | master, milestone of the patch release (example: freeunitorg/freeunit#1244) | master, milestone of the next minor |
+| Next step | the release session takes it into the release branch with `git cherry-pick -x` | stays in master |
+
+- Code that only the old branch needs is never for master: its pull request has the
+  release candidate branch as base (example: freeunitorg/freeunit#1258, a value that the
+  old version accepted is accepted with a warning, and the next minor refuses it).
+- A stored configuration must keep starting after an upgrade. Accept the old value, bring
+  it to a safe one, and log a warning.
+- The soft fix must not be in the way of the full one: the same place in the code, or a
+  part of it. Each text links the other and #issue, and the soft one says what it does
+  not fix.
+- Do not push to the release candidate branch. Its session does the cherry-pick.
+
+**12. One pull request, one commit.** It is easier to review, to cherry-pick and to
+revert. Put a fix from a review into the commit with an amend and
+`--force-with-lease`, and only on your own branch. Do not open a pull request against
+another pull request; change its commit. Two fixes that have nothing in common are two
+pull requests. Before each push run `tools/check-trailers.py` on the commit and look at
+the exit code. `Co-Authored-By` names each model that wrote the code, and `Reviewed-by`
+each model whose finding changed it.
+
 ## Rules that go in every brief
 
 Seven sentences, verbatim, at the top of any brief. Each one is here because
