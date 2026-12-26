@@ -89,8 +89,8 @@ The laptop agent runs `tools/relay perf <issue> --run`. Relay:
 2. Refuses the job when it names `PATCH_*`, `CONFIGURE_ARGS*` or `AE`, when
    `REV_A` or `REV_B` is not a full SHA, or when a value has a quote, `$`,
    a backtick, a backslash or `;`. A remote line must not name a local file or
-   a build flag. Exit 1, and nothing is posted.
-3. Writes `run/relay/jobs/<job>.job` and runs `PERF_JOB_CHECK=1 tools/perf-job.sh` on it.
+   a build flag. Exit 1.
+3. Writes `run/relay/jobs/<job>.job` and runs `PERF_JOB_CHECK=1 tools/perf-job.sh` on it. A refused request gets a\n   `perf-result` line with `REFUSED` and the reason, so that it does not block the next one.
 4. Posts `perf-claim`, runs `tools/perf-job.sh`, and posts `perf-result` with
    the PERF line and compare.txt. Relay computes no number.
 5. Exit 75 when the box is busy. The result line then says `BUSY, nothing
@@ -110,7 +110,7 @@ requests until 18:00". `relay state`, `relay pull` and `relay perf` without
 
 ## Limits
 
-- Polling only. A laptop loop runs `relay pull` and `relay perf --run` every
+- A `claim` of any login holds an item for 12 hours. The lock is cooperative.\n- A `perf-claim` or `perf-result` closes a request only from a `RELAY_TRUSTED` login, a maintainer or the login of\n  the lab agent. Lines in a fenced block are not read.\n- Polling only. A laptop loop runs `relay pull` and `relay perf --run` every
   few minutes; there is no webhook on the laptop.
 - One request per run. The lab runs one job at a time.
 - The issue is public. Never post embargoed work, a host name or a lab path.

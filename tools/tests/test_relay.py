@@ -144,7 +144,21 @@ class RelayTest(unittest.TestCase):
             self.comments(c(2, "andypost", f"perf-request: j1 — cloud\n```job\n{body}```"))
             r = self.relay("perf", "o/r#11", "--run")
             self.assertEqual(r.returncode, 1, f"{why}: {r.stderr}")
-        self.assertEqual(self.posted(), [])
+        self.assertEqual([p.split(" — ")[2].split(":")[0] for p in self.posted()], ["REFUSED"] * len(bad))
+
+    def test_a_refused_request_does_not_block_the_next(self):
+        first = c(1, "andypost", "perf-request: j0 — cloud\n```job\nJOB=j0\n```")
+        self.comments(first, c(2, "andypost", "perf-request: j1 — cloud\n" + JOB))
+        self.assertEqual(self.relay("perf", "o/r#11", "--run").returncode, 1)
+        self.comments(first, c(2, "andypost", "perf-request: j1 — cloud\n" + JOB),
+                      c(3, "me", self.posted()[0]))
+        self.assertEqual(self.relay("perf", "o/r#11", "--run").returncode, 0)
+
+    def test_a_stranger_cannot_close_a_request(self):
+        self.comments(c(1, "andypost", "perf-request: j1 — cloud\n" + JOB),
+                      c(2, "stranger", "perf-claim: j1 — x — lab"),
+                      c(3, "andypost", "see\n```\nperf-result: j1 — quoted — PERF\n```"))
+        self.assertIn("j1", self.relay("perf", "o/r#11").stdout)
 
 
 if __name__ == "__main__":
