@@ -20,6 +20,7 @@ machine: the last line reminds you to delete it.
 The session changes sysctls and the CPU frequency and does not set them back, so it
 wants --disposable, which run passes on. Never point it at a machine that you keep.
 When the time of --hours is nearly over, the stages that are left are skipped.
+host --no-profile leaves out the perf stages, for a container that may not use perf.
 
 Docs: docs/perf/bench-away.md
 """
@@ -351,7 +352,7 @@ def cmd_host(a):
     r = sp.run([*slot, "run", "--root", root, "--owner", "bench-away", "--need", "2G", "--wait", "1",
                 "--time", str(60 * a.hours), "--", sys.executable, root + "/kit/bench-away.py", "host",
                 "--disposable", "--inside", "--plan", a.plan, "--hours",
-                str(a.hours - (time.time() - start) / 3600)])
+                str(a.hours - (time.time() - start) / 3600), *(["--no-profile"] if a.no_profile else [])])
     # Also after a failure: half of a session is still worth its money.
     with tarfile.open(root + "/results.tmp", "w:gz") as t:
         for name in ("jobs", "machine.json"):
@@ -385,7 +386,7 @@ def measure(a, root):
 
     summary, bad = [], 0
     for name, script, minutes, settings in stages(a.plan, me["cores"], trees,
-                                                  me["perf"] and bool(me["counters"]),
+                                                  not a.no_profile and me["perf"] and bool(me["counters"]),
                                                   me["l3_cores"], me["numa_nodes"]):
         left = (end - time.monotonic()) / 60
         # Ten minutes for the results and for deleting the machine.
@@ -436,6 +437,7 @@ def main():
         else:
             p.add_argument("--disposable", action="store_true")
             p.add_argument("--inside", action="store_true", help=argparse.SUPPRESS)
+            p.add_argument("--no-profile", action="store_true")
     a = ap.parse_args()
     return {"pack": cmd_pack, "run": cmd_run, "host": cmd_host}[a.verb](a)
 

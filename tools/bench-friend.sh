@@ -8,15 +8,15 @@
 #   sh tools/bench-friend.sh         the full plan, about two hours on 16-20 cores
 #
 # It builds two revisions of the public server, BASE and HEAD, measures them,
-# and writes one file to ./fu-bench-result/. Send that file back; it holds the
+# and writes one file to OUT (./fu-bench-result). Send that file back; it holds the
 # numbers, the logs, the kernel version and the CPU layout (lscpu).
 #
 # Environment: BASE (refs/tags/1.37.3), HEAD (refs/pull/1138/head, the 1.37.4
 # candidate), HOURS (5: stages that do not fit are skipped), OUT
 # (./fu-bench-result).
 #
-# The container is not privileged, so bench-away cannot fix the CPU frequency
-# and has no hardware counters: the profile stages are skipped. The two copies
+# The container is not privileged, so bench-away cannot fix the CPU frequency.
+# The perf stages are left out (--no-profile). The two copies
 # of BASE show the noise. Details: docs/perf/bench-friend.md.
 set -eu
 
@@ -60,13 +60,13 @@ inside() {
     tar -xzf /tmp/away.tar.gz -C /srv/fu-away
     code=0
     # --disposable: the "machine" that bench-away may change is this container.
-    python3 /srv/fu-away/kit/bench-away.py host --disposable --plan "$plan" --hours "$HOURS" || code=$?
+    python3 /srv/fu-away/kit/bench-away.py host --disposable --no-profile --plan "$plan" --hours "$HOURS" || code=$?
 
     [ -f /srv/fu-away/results.tar.gz ] || die "no results (exit $code)"
     name=fu-bench-$(uname -m)-$(nproc)cpu-$plan-$(date -u +%Y%m%dT%H%M%SZ).tar.gz
     cp /srv/fu-away/results.tar.gz "/out/$name"
     chown "$OWNER" "/out/$name"
-    printf '\nbench-friend: send back this file: fu-bench-result/%s\n' "$name"
+    printf '\nbench-friend: send back this file: %s/%s\n' "$SHOWN" "$name"
     [ "$code" -eq 0 ] || printf 'bench-friend: some stages failed (exit %s); send the file anyway\n' "$code"
     return "$code"
 }
@@ -93,6 +93,6 @@ out=$(CDPATH='' cd -- "$out" && pwd)
 exec docker run --rm --init --name fu-bench-friend \
     --shm-size=1g \
     --sysctl net.core.somaxconn=65535 --sysctl "net.ipv4.ip_local_port_range=1024 65535" \
-    -e BASE="$BASE" -e HEAD="$HEAD" -e HOURS="$HOURS" -e OWNER="$(id -u):$(id -g)" \
+    -e BASE="$BASE" -e HEAD="$HEAD" -e HOURS="$HOURS" -e OWNER="$(id -u):$(id -g)" -e SHOWN="$out" \
     -v "$here:/harness:ro" -v "$out:/out" \
     "$IMAGE" sh /harness/tools/bench-friend.sh --inside "$plan"
