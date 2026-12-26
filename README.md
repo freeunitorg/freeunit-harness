@@ -59,7 +59,9 @@ abstract socket `unix:@sock` by that fixed name) and for a checkout older than
 two files, so the default still takes the ladder. Two runs against **one** checkout are
 a different problem: `test/test_asgi_lifespan.py` writes cookies into
 `<src>/test/python/lifespan/empty` and the Go tests share `GOPATH=<src>/build/go`. Use
-two checkouts. `tools/unit-build` builds and tests
+two checkouts. `tools/test-part` runs only the tests a hypothesis needs, chosen by name,
+by module or by what changed (`--changed master`), repeats them, and compares two builds.
+Its result line says `PARTIAL` and "not a release check". `tools/unit-build` builds and tests
 on a remote machine. `tools/check-style`, `tools/ci-local` and `tools/gates/run-gates` mirror the server's CI
 gates; `tools/doctor` reports what the machine is missing. `tools/hosts` resolves a
 machine role (build, alpine, lab) to the host name in your lab env file. `tools/task`
