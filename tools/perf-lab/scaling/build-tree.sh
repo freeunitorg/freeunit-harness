@@ -8,7 +8,8 @@
 set -e
 cd "${SRC:-/src}"
 log=${LOGDIR:-/tmp}
-./configure --no-regex --cc-opt='-O2 -fno-omit-frame-pointer' > "$log/conf.log" 2>&1
+# shellcheck disable=SC2086  # CONF_ARGS is option words, for example --openssl for the tls workloads
+./configure --no-regex ${CONF_ARGS:-} --cc-opt='-O2 -fno-omit-frame-pointer' > "$log/conf.log" 2>&1
 make -j"${JOBS:-4}" unitd > "$log/make.log" 2>&1
 make -j"${JOBS:-4}" build/lib/libunit.a >> "$log/make.log" 2>&1
 cc -O2 -fno-omit-frame-pointer -I src -I build/include -o build/lab_capp "${CAPP:-/capp.c}" \

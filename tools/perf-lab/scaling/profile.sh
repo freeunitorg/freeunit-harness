@@ -69,7 +69,7 @@ done
 command -v "$OHA" >/dev/null || die "no oha ($OHA)"
 read_topology
 [ -n "$N" ] || N=$(default_n)
-[ "$N" -le "$NCORES" ] || die "N=$N is more than the $NCORES cores"
+[ -n "$(usable_ns "$N")" ] || die "N=$N does not fit the $NCORES cores"
 mkdir -p "$OUT"; chmod 1777 "$OUT"
 write_meta profile "$V"
 FAIL=$OUT/failures.txt; : > "$FAIL"
@@ -138,9 +138,8 @@ lock_share() {
 for w in $WORKLOADS; do
     srv=$(cpus_server "$N"); load=$(cpus_load "$N")
     start_unit "$V" "$w" "$N"
-    oha_run "$WARM" "$load" "$(url_for "$w")"
-    taskset -c "$load" "$OHA" -z "${LOAD_SEC}s" -c "$CONNS" --no-tui --output-format json \
-        "$(url_for "$w")" > "$OUT/load-$w.json" 2>/dev/null &
+    oha_run "$WARM" "$load" "$(url_for "$w")" "" "$w"
+    oha_run "$LOAD_SEC" "$load" "$(url_for "$w")" "$OUT/load-$w.json" "$w" &
     LP=$!
     sleep 3
     pids=$(my_pids | paste -s -d, -)
