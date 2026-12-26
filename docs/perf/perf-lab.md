@@ -32,13 +32,22 @@ overrides the path). `tools/perf-job.sh` refuses to start and names each missing
 | `OHA`, `REPO_URL` | oha binary on the perf box (mounted into the container); FreeUnit git URL |
 | `SERVER_CPUS`, `LOAD_CPUS` | unitd and oha CPU sets; the SMT siblings of `SERVER_CPUS` stay idle |
 | `PERF_WINDOW`, `SHORT_JOB_MIN` | box local time window for jobs longer than `SHORT_JOB_MIN` (15) minutes |
-| `GOVERNOR` | `record` (write governor and EPP into meta.txt) or `require-performance` (pin governor=performance and no_turbo=1 through `cpu-pin.sh`) |
+| `GOVERNOR` | `record` (write governor and EPP into meta.txt) or `require-performance` (pin governor=performance and no_turbo=1 through `fu-cpu-pin`) |
 | `IDLE_MAX_PCT`, `WAIT_MAX_MIN` | idle gate limit (5 percent CPU) and the wait before BUSY (30 minutes) |
 
-With `GOVERNOR=require-performance`, `remote.sh` calls `tools/perf-lab/cpu-pin.sh` on the perf host through `sudo -n`. The helper saves the governor, EPP and `no_turbo`, sets `governor=performance` and `no_turbo=1`, prints `ready`, and restores the saved values on exit or error. Allow it in `/etc/sudoers.d/perf-lab` with the SSH user and `REMOTE_WORKDIR` filled in:
+With `GOVERNOR=require-performance`, `remote.sh` calls a helper on the perf host through `sudo -n`. The helper saves
+the governor, EPP and `no_turbo`, sets `governor=performance` and `no_turbo=1` (where `intel_pstate` has it), prints
+`ready`, and restores the saved values on exit or error. Install `tools/perf-lab/cpu-pin.sh` once as a file that only
+root can write, and again when it changes:
 
 ```
-<user> ALL=(root) NOPASSWD: <REMOTE_WORKDIR>/runs/*/lab/cpu-pin.sh
+install -o root -g root -m 755 cpu-pin.sh /usr/local/sbin/fu-cpu-pin
+```
+
+Allow that path, and no path that the SSH user can write, in `/etc/sudoers.d/perf-lab`:
+
+```
+<user> ALL=(root) NOPASSWD: /usr/local/sbin/fu-cpu-pin, /usr/local/sbin/fu-cpu-pin --check
 ```
 
 Without that line the job fails before measurement with a clear message. `GOVERNOR=record` does not call the helper.

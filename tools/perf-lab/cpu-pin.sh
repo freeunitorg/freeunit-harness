@@ -1,6 +1,9 @@
 #!/bin/sh
 # cpu-pin.sh -- save, set and restore the CPU power settings for a perf job.
-# Runs as root on the perf host:
+# Runs as root on the perf host, from a copy that only root can write:
+#   install -o root -g root -m 755 cpu-pin.sh /usr/local/sbin/fu-cpu-pin
+# Never allow it through sudo at a path that the SSH user can write.
+# no_turbo exists only with intel_pstate; elsewhere the governor alone is pinned.
 #   sudo -n cpu-pin.sh --check   check root and sysfs paths, change nothing
 #   sudo -n cpu-pin.sh           save, set performance/no_turbo=1, print
 #                                "ready", wait for EOF on stdin, then restore
@@ -20,8 +23,7 @@ if [ "${1:-}" = "--check" ]; then
         found=1
     done
     [ "$found" = 1 ] || die "no cpufreq sysfs under $CPU_ROOT"
-    [ -e "$NO_TURBO" ] || die "no $NO_TURBO"
-    [ -w "$NO_TURBO" ] || die "no_turbo is not writable: $NO_TURBO"
+    [ ! -e "$NO_TURBO" ] || [ -w "$NO_TURBO" ] || die "no_turbo is not writable: $NO_TURBO"
     exit 0
 fi
 
@@ -82,8 +84,9 @@ for d in "$CPU_ROOT"/cpu[0-9]*; do
     fi
 done
 [ "$found" = 1 ] || die "no cpufreq sysfs under $CPU_ROOT"
-[ -r "$NO_TURBO" ] || die "cannot read $NO_TURBO"
-cat "$NO_TURBO" > "$STATE/no_turbo" || die "cannot save no_turbo"
+if [ -e "$NO_TURBO" ]; then
+    cat "$NO_TURBO" > "$STATE/no_turbo" || die "cannot save no_turbo"
+fi
 
 for p in "$STATE"/cpu/*.path; do
     [ -f "$p" ] || continue
@@ -92,7 +95,11 @@ for p in "$STATE"/cpu/*.path; do
     printf '%s\n' performance > "$d/cpufreq/scaling_governor" \
         || die "cannot set performance governor: $d"
 done
-printf '%s\n' 1 > "$NO_TURBO" || die "cannot set no_turbo=1"
+if [ -e "$NO_TURBO" ]; then
+    printf '%s\n' 1 > "$NO_TURBO" || die "cannot set no_turbo=1"
+else
+    say "no $NO_TURBO: turbo stays as it is"
+fi
 
 printf 'ready\n'
 while IFS= read -r _line || [ -n "$_line" ]; do

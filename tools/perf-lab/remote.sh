@@ -232,15 +232,18 @@ done
 wait_idle 5
 
 if [ "$GOVERNOR" = require-performance ]; then
-    [ -f "$LAB/cpu-pin.sh" ] || fail "cpu-pin helper not found: $LAB/cpu-pin.sh"
-    if ! sudo -n "$LAB/cpu-pin.sh" --check >/dev/null 2>&1; then
-        fail "GOVERNOR=require-performance needs passwordless sudo for $LAB/cpu-pin.sh; add: $(id -un) ALL=(root) NOPASSWD: $W/runs/*/lab/cpu-pin.sh"
+    # A copy that root owns: a sudo rule for a file of this user would give it root.
+    CPU_PIN=/usr/local/sbin/fu-cpu-pin
+    [ -x "$CPU_PIN" ] || fail "cpu-pin helper not installed; as root: install -o root -g root -m 755 $LAB/cpu-pin.sh $CPU_PIN"
+    cmp -s "$LAB/cpu-pin.sh" "$CPU_PIN" || fail "$CPU_PIN is not the cpu-pin.sh of this harness; install it again"
+    if ! pc=$(sudo -n "$CPU_PIN" --check 2>&1); then
+        fail "GOVERNOR=require-performance: $pc; the sudo rule is: $(id -un) ALL=(root) NOPASSWD: $CPU_PIN, $CPU_PIN --check"
     fi
     PIN_FIFO=$RUN/cpu-pin.fifo
     rm -f "$PIN_FIFO"
     mkfifo "$PIN_FIFO" || fail "cannot create cpu-pin fifo"
     # shellcheck disable=SC2024  # the log is ours; only the helper runs as root
-    sudo -n "$LAB/cpu-pin.sh" < "$PIN_FIFO" > "$RUN/cpu-pin.log" 2>&1 &
+    sudo -n "$CPU_PIN" < "$PIN_FIFO" > "$RUN/cpu-pin.log" 2>&1 &
     PIN_PID=$!
     exec 8>"$PIN_FIFO" || fail "cannot open cpu-pin fifo"
     pi=0
