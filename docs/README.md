@@ -38,6 +38,7 @@ How FreeUnit works, written against the source tree, and how this harness is run
 | [signals.md](signals.md) | fixed signals of pull requests and machines on that bus (`tools/signals`): rules, who answers, several machines |
 | [agent-coordination.md](agent-coordination.md) | how agents coordinate: bus decisions, authority, spending, the harness as shared memory, learning from sessions. Draft. |
 | [agent-tools.md](agent-tools.md) | agy, dsh and OpenCode next to Claude Code and Codex: install state, instruction and skill discovery, scripted use, models and cost, which tool for which job. Draft. |
+| [outside-bots.md](outside-bots.md) | Muse, Grok, Dot, Meta AI and Gemini as readers of public pages: who can do what, how to write a job, how to check a report. Draft. |
 | [model-routing.md](model-routing.md) | which LLM gets which job; what may leave Claude (embargoed GHSA, client code). Draft. |
 | [review-pipeline.md](review-pipeline.md) | who reviews a change (DeepSeek, Codex, Fable, Sonnet), in what order, cost and skip rules per stage; a request-a-review cheat sheet. Draft. |
 | [context-priming.md](context-priming.md) | when to load router + libunit + port whole into one 1M subagent, which pack level for which task, how to brief it; built by `tools/build-pack.py` |
