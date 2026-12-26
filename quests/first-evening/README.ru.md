@@ -15,7 +15,8 @@ FreeUnit — это форк NGINX Unit, который развивает со�
 ## Где проходить
 
 **На своём компьютере.** Нужны git и [Docker](https://docs.docker.com/get-started/get-docker/)
-в Linux, macOS или WSL в Windows.
+в Linux, macOS или WSL в Windows. Если чего-то нет, в
+[ящике с инструментами](../toolbox/README.ru.md) есть короткий квест на каждый инструмент.
 
 ```sh
 git clone https://github.com/freeunitorg/freeunit-harness.git

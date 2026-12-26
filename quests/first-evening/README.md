@@ -15,7 +15,8 @@ useful to us: see [Tell us](#tell-us).
 ## Where to do it
 
 **On your computer.** You need git and [Docker](https://docs.docker.com/get-started/get-docker/),
-on Linux, macOS or WSL in Windows.
+on Linux, macOS or WSL in Windows. If something is missing, the
+[toolbox](../toolbox/README.md) has a short quest for each tool.
 
 ```sh
 git clone https://github.com/freeunitorg/freeunit-harness.git
