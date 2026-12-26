@@ -1,0 +1,9 @@
+{
+  "name": "port-empty-segment",
+  "repo": "../../../src",
+  "ref": "062e8c3^",
+  "overlay": { "ref": "062e8c3", "paths": ["src/test"] },
+  "symptom": "The C tests fail or crash in the port message reading test.",
+  "build": "./configure --tests >/dev/null && make -j4 tests >/dev/null",
+  "check": "make -j4 tests >/dev/null && timeout 120 ./build/tests"
+}
