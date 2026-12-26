@@ -25,7 +25,7 @@ publishes security text and decides a design. Permission rules are in
 | Fix one C bug that has a reproduction | Sonnet 5.6 `high`, or Opus 5.6 `high` | the new test fails without the fix and passes with it; ASan build, C tests and the related pytest files pass; behaviour compared with the last release | [ours] for Sonnet, [advice] for the Opus level |
 | Small, clear edit with a fixed check | Sonnet 5.6 `medium` | the check passes | [ours] |
 | Fix where "no regression" must be shown | Sonnet 5.6 `xhigh` | as the first row, plus repeated runs before and after, and the full pytest | [ours] |
-| Bug hunt | Haiku 5.5 `medium` or `dsh` finds, Fable 5.2 `medium` verifies | the bug is reproduced on a running `unitd`; "regression" only after the same input ran on the last release | [ours] |
+| Bug hunt | the models and steps of [`freeunit-hunt`](../skills/freeunit-hunt/SKILL.md) | the bug is reproduced on a running `unitd`; "regression" only after the same input ran on the last release | [ours] |
 | Review of a PR | a model that did not write the change | it was built and run, and every finding has an answer | [ours] |
 | Shell script | Sonnet 5.6 `high` | the shell gates of [shell.md](shell.md) pass, and the script ran in a container or a throwaway checkout | [advice], no measurement |
 
