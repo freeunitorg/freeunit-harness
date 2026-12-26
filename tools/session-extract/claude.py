@@ -4,6 +4,7 @@ transcript of a server checkout (UNIT_SRC, else <harness>/src and UNIT_REPO from
 Trap: a usage object is written once per content block of one message; dedupe by message.id or tokens double."""
 import glob, json, os, sys
 sys.path.insert(0, os.path.dirname(__file__)); import common
+common.show_help(__doc__)
 
 if len(sys.argv) > 1: path = sys.argv[1]
 else:                                                              # every server checkout: UNIT_SRC, else harness src and UNIT_REPO

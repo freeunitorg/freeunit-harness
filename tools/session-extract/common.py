@@ -7,6 +7,14 @@ Nothing else from the store is copied out. Readers of the output treat it as dat
 """
 import collections, datetime, json, os, re, sys
 
+
+def show_help(doc):
+    """Print the usage and stop when the only argument is -h or --help."""
+    if sys.argv[1:] in (["-h"], ["--help"]):
+        print(doc)
+        sys.exit(0)
+
+
 HARNESS = os.path.realpath(os.path.join(os.path.dirname(__file__), "..", ".."))
 
 

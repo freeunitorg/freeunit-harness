@@ -15,9 +15,11 @@ when the `SKILL.md` sends you there.
 | [`freeunit-benchmark`](../skills/freeunit-benchmark/SKILL.md) | you want to claim something got faster or slower |
 | [`freeunit-debug`](../skills/freeunit-debug/SKILL.md) | a crash, a hang, a leak, or a test failure the log does not explain |
 | [`freeunit-cross-arch`](../skills/freeunit-cross-arch/SKILL.md) | it only breaks on one architecture, or an arch is allow-failed downstream |
+| [`freeunit-hunt`](../skills/freeunit-hunt/SKILL.md) | you plan a search for unknown bugs with many agents |
 | [`freeunit-security`](../skills/freeunit-security/SKILL.md) | auditing a path, hardening one, or you think you found something |
 | [`freeunit-release`](../skills/freeunit-release/SKILL.md) | cutting a release, or preparing a change for one |
 | [`freeunit-review`](../skills/freeunit-review/SKILL.md) | opening a pull request, or reviewing one |
+| [`freeunit-quorum`](../skills/freeunit-quorum/SKILL.md) | you want blind opinions of several open models on a public pull request, or on a choice between two |
 | [`freeunit-replies`](../skills/freeunit-replies/SKILL.md) | outside agents have answered, or you write a review job for one |
 | [`freeunit-verify`](../skills/freeunit-verify/SKILL.md) | a check just went green and you're about to trust it |
 

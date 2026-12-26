@@ -1,0 +1,11 @@
+# Python tools of the image in ci/Dockerfile.tools, target "tools".
+# Keep these in step with their other pins:
+#   pytest, PyYAML, tree-sitter, tree-sitter-c   .github/workflows/ci.yml, job "tests"
+#   ast-grep-cli                                 freeunit .github/workflows/lint-astgrep.yml
+#   hypothesis                                   freeunit-model uv.lock
+ast-grep-cli==0.45.3
+hypothesis==6.170.1
+pytest==9.0.2
+PyYAML==6.0.3
+tree-sitter==0.26.1
+tree-sitter-c==0.24.2

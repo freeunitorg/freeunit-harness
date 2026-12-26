@@ -1,0 +1,88 @@
+# Tool images
+
+Three container images with the same tools for agents, for CI and for the build
+host. They come from one file, [`ci/Dockerfile.tools`](../ci/Dockerfile.tools).
+State: built and checked by the `images` workflow, not published, and no other CI
+job uses them yet.
+
+| Image | On top of | For | Unpacked | Download |
+|---|---|---|---|---|
+| `tools` | Ubuntu 26.04 | freeunit-model tests, `make tools-test`, shell and ast-grep gates, docs checks | about 0.4 GB | 117 MB |
+| `model` | `tools` | the TLA+ models: Java 25 and TLC `7c00e6c` in `$TLA2TOOLS` | about 0.6 GB | 207 MB |
+| `build` | `tools` | unitd, its C tests, the Python, Perl and PHP modules, gates G1 to G7 | about 2.2 GB | 698 MB |
+
+The sizes are from an x86-64 build on 2026-12-22. `model` and `build` share the
+layers of `tools`, so a host with all three stores those once.
+
+Main versions: gcc 15.2, clang 21.1, Rust 1.95.0, Python 3.14, PHP 8.5, shellcheck
+0.11.0, ast-grep 0.45.3. The Ubuntu packages move with each build of the image; the
+base image, the Python tools and Rust are pinned. TLC is built from source at its
+pinned commit, because its v1.8.0 release jar is replaced from time to time.
+
+## Why Ubuntu
+
+FreeUnit's CI runs on `ubuntu-26.04`. The same distribution release in the image
+gives an agent the compilers CI has. The Alpine and Debian images stay for what they
+are for: [`ci/Dockerfile.alpine`](../ci/Dockerfile.alpine) for musl,
+[`ci/Dockerfile.dev`](../ci/Dockerfile.dev) for `make ci-local` and the clang-ast
+plugin. A container shares only the kernel with its host, so these images also run on
+an Alpine build host.
+
+## Build and check
+
+```sh
+for t in tools model build; do
+    docker build --target "$t" -t "fu-$t" -f ci/Dockerfile.tools ci
+done
+ci/check-tool-images.sh          # or: ci/check-tool-images.sh tools
+```
+
+The check runs real work without network: the freeunit-model tests, the lint gates,
+three TLC models with known state counts, a unitd build with its C tests, a second
+build that must hit ccache, and the three language modules. The `images` workflow
+does both steps on amd64 and arm64.
+
+## Run
+
+Mount the checkout at `/src`, always:
+
+```sh
+docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/src" fu-tools \
+    python3 -m pytest -q
+
+docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/src" \
+    -v fu-ccache:/cache/ccache fu-build \
+    sh -c './configure --openssl --tests && make -j"$(nproc)" unitd tests'
+```
+
+- **One path.** cargo reuses its results only when the real path of the tree stays
+  the same. A bind mount at `/src` gives that for any checkout. A symlink does not:
+  make resolves it.
+- **A throwaway checkout.** `./configure` rewrites the root `Makefile` and `build/`
+  of the tree it runs in, in a container too.
+- **ccache** covers C and C++ only. Its limit is 500 MB (`CCACHE_MAXSIZE`). For Rust,
+  `target/` stays in the checkout.
+  One measurement, x86-64, 4 cores, `--openssl --tests --otel`: 69 s for the first
+  build, 14 s for the second with ccache and the cargo `target/` kept.
+- **Your own uid** keeps root-owned files out of the checkout. The pytest suite of
+  FreeUnit is different: its isolation and user tests need root, and some need
+  `--privileged`. Some harness tests need the opposite and fail as root.
+- **Release checks** start from a clean tree and mount no cache.
+
+## What is not in them
+
+- Java, Ruby, Go, Node and WebAssembly toolchains for the language modules. CI tests
+  several versions of each, and one image with all of them would cost gigabytes.
+- The OpenSSL 3.5, njs and wasmtime builds that `build-test.yml` caches.
+- The several Python versions of the freeunit-model CI matrix.
+- Any build of FreeUnit.
+
+## Tags, when they are published
+
+A proposal; nothing is published yet.
+
+- `tools`, `model` and `build` hold tools and belong to no FreeUnit release. Tag them
+  by build date, for example `2026-12-22`. CI pins the digest, so a new image reaches
+  CI only through a pull request.
+- An image that contains freeunit-model itself takes the version of the model, for
+  example `1.37.4-model.2`. That scheme is in the freeunit-model repository.

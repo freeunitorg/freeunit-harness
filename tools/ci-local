@@ -25,6 +25,9 @@
 # status matters on the host; the commands inside the CI image still run
 # under bash -euo pipefail (see run below).
 set -eu
+case ${1:-} in
+    -h|--help) sed -n '2,/^set -eu$/p' "$0" | sed 's/^# \{0,1\}//; $d'; exit 0 ;;
+esac
 
 HARNESS="$(cd "$(dirname "$0")/.." && pwd)"
 UNIT_SRC="${UNIT_SRC:-$HARNESS/src}"
@@ -37,7 +40,7 @@ while [ $# -gt 0 ]; do
     case "$1" in
         --shard)
             # Not ${2:?}: its exit status is 1 in bash and 2 in dash and ash.
-            [ $# -ge 2 ] && [ -n "$2" ] || { echo "ci-local: --shard needs a number" >&2; exit 1; }
+            [ $# -ge 2 ] && [ -n "$2" ] || { echo "ci-local: --shard needs a number" >&2; exit 2; }
             SHARD="$2"
             shift 2
             ;;
@@ -46,8 +49,8 @@ while [ $# -gt 0 ]; do
             shift
             ;;
         *)
-            printf '%s\n' "ci-local: unrecognized argument: $1" >&2
-            exit 1
+            printf '%s\n' "ci-local: unrecognized argument: $1 (see --help)" >&2
+            exit 2
             ;;
     esac
 done

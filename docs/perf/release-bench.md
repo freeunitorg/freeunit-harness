@@ -65,6 +65,24 @@ the tool; such a run does not count for `--check`.
 The run holds `/tmp/fu-bench.lock` on each host, a directory with an `owner` file, and waits up to an hour for it. Every
 other benchmark on these hosts must take the same lock. It then waits until the CPU is at most 10% busy.
 
+## Keep every result
+
+Every benchmark that we run is kept with the commit it measured, not only the check before a tag. This asks for no
+extra runs. Keep bad and disturbed runs too, and say what went wrong.
+
+Write one JSON file for each run and host, `<commit, 12 digits>/<UTC time>-<host label>-<suite>.json`, and never change
+it later. It holds:
+
+- the full hashes of the measured commit and of its base, and `src_tree`, the output of `git rev-parse COMMIT:src`.
+  A result also holds for another commit with the same `src`, `auto` and `configure`;
+- the time, the CPU architecture, the C library, the suite and the number of rounds;
+- a public label for the host, such as `aarch64-2c`, never its name;
+- for each case and metric: the base, the commit, the difference in percent and its 95% interval;
+- the answer (`yes`, `no` or `unknown`), crashes, errors, and one plain sentence for a reader who was not there.
+
+`tools/release-bench.py` keeps its own `run/release-bench/<run>/summary.json`, and `--check` reads only that. `run/` is
+local, so copy the record to a place that outlives the machine. There is no public place for the records yet.
+
 ## Who starts it
 
 The check is a step of the release, in `skills/freeunit-release/SKILL.md`: run it when the candidate is final, and run

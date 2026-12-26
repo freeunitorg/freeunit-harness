@@ -36,6 +36,7 @@ Qwen3.8 Max	-	qwen/qwen3.8-max-0902
 GLM 5.3	-	z-ai/glm-5.3
 Particle 1	-	particle-ai/particle-1
 MiniMax M3	-	minimax/minimax-m3
+# Muse is the harness, in parentheses after the model: "Muse Spark 1.3 (Muse)".
 Muse Spark 1.3	-	pi muse-spark-1.3,muse-spark-1.3
 Gemini 3.8 Flash	-	gemini-3.8-flash,google/gemini-3.8-flash,Gemini
 Gemini 3.1 Pro	-	gemini-3.1-pro,google/gemini-3.1-pro

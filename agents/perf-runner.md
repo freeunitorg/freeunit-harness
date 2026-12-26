@@ -3,6 +3,8 @@ name: perf-runner
 description: >-
   Runs one FreeUnit perf lab job and reports the verdict from summary.json. Never edits files and never computes a number. Use when a perf lab job file is ready to run.
 claude:
+  model: haiku
+  effort: medium
   tools: Bash, Read
 opencode:
   mode: subagent

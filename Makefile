@@ -87,6 +87,7 @@ help:
 	@echo "  make registry REGISTRY_REF=<ref>   index a git ref instead of the working tree"
 	@echo "  make registry-verify   the registry's own acceptance checks"
 	@echo "  tools/unit-registry uses|callers|dead|abi|const|includes <arg>"
+	@echo "  tools/unit-callees index; tools/unit-callees show FILE:A-B   functions around a slice (needs clang)"
 	@echo
 	@echo "Clean"
 	@echo "  make clean          drop BUILD_DIR and RUN_DIR (run/dev only, not run/)"

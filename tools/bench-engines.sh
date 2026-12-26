@@ -96,6 +96,9 @@
 #   sweeper can reap orphans from a hard-killed harness.
 
 set -u
+case ${1:-} in
+    -h|--help) sed -n '2,/^set -u$/p' "$0" | sed 's/^# \{0,1\}//; $d'; exit 0 ;;
+esac
 
 # Force C locale: printf %f and float parsing must use '.' decimals, not the
 # locale's ',' (otherwise result lines and the summarizer break).
