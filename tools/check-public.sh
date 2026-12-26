@@ -32,8 +32,11 @@
 #
 # The work is done by python3 (stdlib only); the code follows the marker line.
 set -eu
-here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 command -v python3 >/dev/null 2>&1 || { echo "check-public: python3 not found" >&2; exit 2; }
+case ${1:-} in
+    -h|--help) sed -n '2,/^set -eu$/p' "$0" | sed 's/^# \{0,1\}//; $d'; exit 0 ;;
+esac
 exec python3 -I -c "
 import sys
 src = open(sys.argv[1], encoding='utf-8').read().split('#--PY--\n', 1)[1]
@@ -205,11 +208,11 @@ def main():
                 msgn = 0
                 continue
             if in_msg:
-                if line.startswith("\0END"):
-                    in_msg = False
-                    continue
+                # A message may end without a newline, as a squash merge of GitHub can: the NUL then ends its last line.
+                body, end, _ = line.partition("\0END")
                 msgn += 1
-                scan("history:%s:message" % sha, msgn, line)
+                scan("history:%s:message" % sha, msgn, body)
+                in_msg = not end
                 continue
             if line.startswith("+++ "):
                 path = line[6:] if line.startswith("+++ b/") else ""

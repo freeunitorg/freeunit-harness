@@ -46,10 +46,15 @@ import re
 import sys
 from pathlib import Path
 
-import yaml
-from jsonschema import Draft7Validator
-from referencing import Registry, Resource
-from referencing.jsonschema import DRAFT7
+try:
+    import yaml
+    from jsonschema import Draft7Validator
+    from referencing import Registry, Resource
+    from referencing.jsonschema import DRAFT7
+except ImportError as e:               # --help works without them, see main()
+    MISSING = e.name
+else:
+    MISSING = None
 
 REQUIRED_HINT_PHRASES = re.compile(
     r"always present|always emitted|always included|is always|"
@@ -139,6 +144,8 @@ def main():
         help="like --required-hints (implies it), but exit 1 if any hint is found",
     )
     args = ap.parse_args()
+    if MISSING:
+        ap.error(f"{MISSING} is missing, see Deps at the top of this file")
 
     spec_path = Path(args.spec_path)
     if not spec_path.is_absolute():
