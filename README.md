@@ -85,6 +85,8 @@ classification to an artifact database and back.
 `tools/check-public.sh` fails when a file to be committed carries a private detail
 (`make check-public`). `tools/build-pack.py` builds one text file of the router,
 libunit and port IPC source for a long-context model ([docs/context-priming.md](docs/context-priming.md)).
+`tools/dsh-review` runs one cheap DeepSeek review of a change on a packed context
+(`tools/review-pack.py`) and stops it at an estimated price (`--cap`), not at a billed one.
 Performance: `tools/bench-engines.sh` (A/B of two builds, noise floor first),
 `tools/bench-release.sh` and `tools/bench-crossover.py` (release A/B with swapped slots),
 `tools/bench-startup.sh` (startup latency), `tools/release-bench.py` (the yes or no before a

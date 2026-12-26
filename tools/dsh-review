@@ -1,0 +1,392 @@
+#!/usr/bin/env python3
+"""dsh-review [options] HEAD -- one DeepSeek review of a FreeUnit change by dsh, stopped at an estimated price.
+
+The default gives the model a packed context: pack.txt (review-pack.py: the diff
+and the whole functions around it) and src/ at the head, the base and, with
+--release, the release branch. It sees no git checkout. --full gives it a git
+worktree of the head instead: slower and dearer, for a large or risky change.
+On the one change measured (freeunit#1278, one run each) the pack cost $0.08 and
+the worktree $0.18, with one shared find and one own find each.
+
+dsh runs headless, PTC mode, read-only, deepseek-flash at effort max, inside
+bubblewrap: it sees the system, its job folder and its login, not the home
+folder. The run is stopped when the estimated price reaches --cap. This is not
+a limit on money: the estimate is the token counts that dsh reports for finished
+steps at the prices written here, so the last step can pass --cap and the bill
+can differ. A step without readable counts stops the run, and a run that
+reports no step at all does not exit 0.
+The model and effort of each request are read from dsh's session files (needs
+the zstd program) into result.json: another model or effort does not exit 0,
+and null means that they could not be read.
+When the change touches test/, the pack has tests-after/ and tests-before/ too.
+Nothing is posted anywhere. This is a PAID run: --dry builds everything and
+starts no model.
+
+The review version is "v<number> (<hash>)": the number is VERSION below or
+--review-version, the hash is of the prompts, the dsh settings and
+review-pack.py, so an edit of any of them shows. It is the first line of
+report.md (put it into the comment on the pull request) and is in result.json
+and in the first line of events.jsonl.
+
+The base without --base is the merge base with origin/master, or the one with
+--release when that is nearer to the head: a commit on a release branch.
+
+Files in --out (default run/dsh-review/<head>-<pack|full> of the harness):
+report.md, result.json, events.jsonl, prompt.txt, job/.
+Exit: 0 the review is complete, 1 stopped or unfinished, 2 not started.
+"""
+import argparse
+import datetime
+import hashlib
+import importlib.util
+import io
+import json
+import os
+import pathlib
+import shutil
+import subprocess
+import sys
+import tarfile
+import threading
+import time
+
+TOOLS = pathlib.Path(__file__).resolve().parent
+# USD for a million tokens outside the double price hours:
+# new input, output, input from the cache.
+# Source: api-docs.deepseek.com/quick_start/pricing
+PRICE = (0.15, 0.6, 0.003)
+# Raise it when the way of reviewing changes on purpose.
+VERSION = "1"
+# What PATCH asks for, and what the session files must show.
+MODEL, EFFORT = "deepseek-flash", "max"
+PATCH = """- id: tool-registry-native
+  disabled: true
+- id: tool-registry-ptc
+  disabled: false
+- id: credentials
+  disabled: false
+- id: agent-default-model
+  config:
+    provider: deepseek-official
+    model: deepseek-flash
+    reasoningEffort: max
+"""
+RULES = """# Rules for this review
+You review one change of FreeUnit, a C application server. You cannot edit files. Do not use the network. Read the whole functions around the diff and their callers. Report only defects that you can explain with a concrete input or event and the code path. Drop style remarks. For each candidate, first try to refute it yourself. Compare with the parent commit. Each shell command at most 60 s.
+Batch independent reads into one run_code program; do not reprint text; ranges for files over 400 lines; read-only, use pipes. There is a hard cost limit.
+"""
+PACK = """There is no git repository here, only these files. pack.txt has the commit message, the diff, and whole functions of the new code (changed functions, their users, what new lines call): read it first, in one go. after/ is src/ at the head and before/ is src/ at the parent{tests}{release}. Open them only to settle a named doubt.
+"""
+FULL = """This is a git worktree of the head of the change. The parent is {base}{release}. Ignore Reviewed-by lines of commit messages.
+"""
+TASK = """# Task
+Review the change from {base} to {head}. Treat every claim of the commit message and of the new comments as something to disprove.
+"""
+ANSWER = """
+For each finding: blocker/important/minor, file and line, quote, why real, new with this change or older, fix; mark facts from memory. Security effects and triggers go in a part headed PRIVATE. Say what you did not read. Start with `Blockers: N, Important: N, Minor: N`.
+"""
+
+
+def review_version(number, task):
+    parts = (RULES, PACK, FULL, TASK, ANSWER, PATCH,
+             (TOOLS / "review-pack.py").read_text())
+    text = f"v{number} ({hashlib.sha256(chr(0).join(parts).encode()).hexdigest()[:8]})"
+    return text + ", own task" if task else text
+
+
+def stop(text):
+    print(f"dsh-review: {text}", file=sys.stderr)
+    sys.exit(2)
+
+
+def double_price(now):
+    """Weekdays 01:00-04:00 and 06:00-10:00 UTC."""
+    return now.weekday() < 5 and (1 <= now.hour < 4 or 6 <= now.hour < 10)
+
+
+def usd(usage, now):
+    cost = (usage.get("inputTokens", 0) * PRICE[0]
+            + usage.get("outputTokens", 0) * PRICE[1]
+            + usage.get("cacheReadTokens", 0) * PRICE[2]) / 1e6
+    return cost * (2 if double_price(now) else 1)
+
+
+def counted(usage):
+    """Can the price of a step be estimated from this?"""
+    if not isinstance(usage, dict):
+        return False
+    counts = (usage.get("inputTokens"), usage.get("outputTokens"),
+              usage.get("cacheReadTokens", 0))
+    return all(type(n) is int and n >= 0 for n in counts)
+
+
+def git(repo, *args, binary=False):
+    done = subprocess.run(("git", "-C", str(repo)) + args, capture_output=True,
+                          text=not binary)
+    if done.returncode:
+        err = done.stderr if not binary else done.stderr.decode(errors="replace")
+        stop(f"git {args[0]}: {err.strip()}")
+    return done.stdout if binary else done.stdout.strip()
+
+
+def sources(repo, rev, where, top="src"):
+    """One top folder of one revision, as the folder `where`."""
+    data = git(repo, "archive", "--format=tar", f"{rev}:{top}", binary=True)
+    with tarfile.open(fileobj=io.BytesIO(data)) as tar:
+        tar.extractall(where, filter="data")
+
+
+def prepare(repo, out, head, base, release, full, task):
+    job = out / "job"
+    note = ""
+    if full:
+        git(repo, "worktree", "add", "--quiet", "--detach", str(job), head)
+        if release:
+            note = f"; the release branch is {release}"
+        intro = FULL.format(base=base, release=note)
+    else:
+        job.mkdir()
+        spec = importlib.util.spec_from_file_location(
+            "review_pack", TOOLS / "review-pack.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        (job / "pack.txt").write_text(module.pack(str(repo), base, head))
+        sources(repo, head, job / "after")
+        sources(repo, base, job / "before")
+        tests = ""
+        if git(repo, "diff", "--name-only", base, head, "--", "test"):
+            for rev, name in ((head, "tests-after"), (base, "tests-before")):
+                if git(repo, "ls-tree", rev, "test"):
+                    sources(repo, rev, job / name, "test")
+            tests = (", and tests-after/ and tests-before/ are test/ at the "
+                     "same two")
+        if release:
+            sources(repo, release, job / "release")
+            note = ", release/ is src/ at the release branch"
+        intro = PACK.format(release=note, tests=tests)
+    if task:
+        text = pathlib.Path(task).read_text()
+    else:
+        text = TASK.format(base=base, head=head)
+    (out / "prompt.txt").write_text(RULES + intro + "\n" + text.rstrip()
+                                    + "\n" + ANSWER)
+    return job
+
+
+def boxed(out, job, repo, full):
+    """The dsh command in bubblewrap."""
+    tools = {name: shutil.which(name) for name in ("bwrap", "dsh", "node")}
+    for name, path in tools.items():
+        if not path:
+            stop(f"there is no {name}")
+    home = pathlib.Path.home()
+    login = home / ".dsh/.credentials.yaml"
+    if not login.exists():
+        stop(f"there is no {login}: sign in with dsh first")
+    dsh_home = out / "dsh-home"          # not ~/.dsh: old sessions stay out
+    dsh_home.mkdir(mode=0o700)
+    (dsh_home / login.name).touch(mode=0o600)
+    patch = out / "patch.yml"
+    patch.write_text(PATCH)
+
+    box = ["bwrap", "--ro-bind", "/usr", "/usr", "--ro-bind", "/etc", "/etc",
+           "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib",
+           "--symlink", "usr/lib64", "/lib64",
+           "--ro-bind-try", "/run/systemd/resolve", "/run/systemd/resolve",
+           "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp",
+           "--tmpfs", str(home)]
+    seen = set()
+    for name in ("dsh", "node"):
+        tool = pathlib.Path(tools[name])
+        if not str(tool).startswith("/usr/"):
+            seen |= {p for p in (tool.parent, tool.parent.parent / "lib/node_modules")
+                     if p.exists()}
+    for part in sorted(seen):
+        box += ["--ro-bind", str(part), str(part)]
+    box += ["--bind", str(dsh_home), str(dsh_home),
+            "--bind", str(login), str(dsh_home / login.name),
+            "--ro-bind", str(patch), "/tmp/patch.yml"]
+    if full:
+        # A worktree needs the repository it belongs to, at the same path.
+        common = pathlib.Path(git(repo, "rev-parse", "--path-format=absolute",
+                                  "--git-common-dir"))
+        box += ["--ro-bind", str(common), str(common),
+                "--ro-bind", str(job), str(job), "--chdir", str(job)]
+    else:
+        box += ["--ro-bind", str(job), "/job", "--chdir", "/job"]
+    path = os.pathsep.join([str(pathlib.Path(tools[n]).parent)
+                            for n in ("dsh", "node")] + ["/usr/bin", "/bin"])
+    box += ["--unshare-pid", "--unshare-ipc", "--die-with-parent",
+            "--new-session", "--clearenv",
+            "--setenv", "PATH", path, "--setenv", "HOME", str(home),
+            "--setenv", "LANG", "C.UTF-8", "--setenv", "DSH_HOME", str(dsh_home)]
+    return box + ["dsh", "headless", "--patch", "/tmp/patch.yml",
+                  "--permission-mode", "read-only", "--approval-policy", "never",
+                  "--json", "-"]
+
+
+def default_base(repo, head, release):
+    base = git(repo, "merge-base", "origin/master", head)
+    if release:
+        near = git(repo, "merge-base", release, head)
+        # Nearer: nothing of the master base is outside it.
+        if near != head and git(repo, "rev-list", "--count",
+                                f"{near}..{base}") == "0":
+            return near
+    return base
+
+
+def asked(dsh_home):
+    """(model, effort) of the requests, from the session files; or None."""
+    found = set()
+    zstd = shutil.which("zstd")
+    for path in dsh_home.glob("sessions/**/session*.jsonl.zstd") if zstd else []:
+        data = subprocess.run((zstd, "-dcq", str(path)), capture_output=True)
+        for line in data.stdout.decode(errors="replace").splitlines():
+            try:
+                event = json.loads(line)
+                if event["type"] == "request/header":
+                    config = event["data"]["header"]["config"]
+                    found.add((str(config.get("model")),
+                               str(config.get("reasoningEffort"))))
+            except (ValueError, KeyError, TypeError, AttributeError):
+                continue
+    return sorted(found) or None
+
+
+def review(command, out, cap, limit, version, mode):
+    spent, steps, tokens, final, why = 0.0, 0, {}, None, None
+    began = time.time()
+    with open(out / "events.jsonl", "w") as log, \
+            open(out / "stderr.txt", "w") as err:
+        # The first line is ours, not dsh's: what was asked for.
+        log.write(json.dumps({"type": "dsh-review", "version": version,
+                              "mode": mode, "model": MODEL,
+                              "effort": EFFORT}) + "\n")
+        proc = subprocess.Popen(command, stdin=subprocess.PIPE,
+                                stdout=subprocess.PIPE, stderr=err, text=True)
+        late = threading.Event()
+        timer = threading.Timer(limit, lambda: (late.set(), proc.kill()))
+        timer.start()
+        try:
+            proc.stdin.write((out / "prompt.txt").read_text())
+            proc.stdin.close()
+            for line in proc.stdout:
+                log.write(line)
+                log.flush()
+                try:
+                    event = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(event, dict):
+                    continue
+                if event.get("type") == "final":
+                    final = event
+                if event.get("phase") == "step_end":
+                    if not counted(event.get("usage")):
+                        why = why or "bad usage"
+                        proc.kill()
+                        break
+                    steps += 1
+                    now = datetime.datetime.now(datetime.timezone.utc)
+                    spent += usd(event["usage"], now)
+                    for key, value in event["usage"].items():
+                        if isinstance(value, int):
+                            tokens[key] = tokens.get(key, 0) + value
+                    print(f"step {steps}: ${spent:.3f}", flush=True)
+                    if spent >= cap and final is None and why is None:
+                        why = "cost limit"
+                        proc.kill()
+            proc.wait()
+        finally:
+            timer.cancel()
+            if proc.poll() is None:
+                proc.kill()
+    reason = (final or {}).get("reason")
+    end = reason.get("kind") if isinstance(reason, dict) else None
+    if end != "completed":
+        end = why or ("time limit" if late.is_set() else end or "no answer")
+    elif not steps:
+        end = "bad usage"              # no step was counted: --cap saw nothing
+    models = asked(out / "dsh-home")
+    if end == "completed" and models and models != [(MODEL, EFFORT)]:
+        end = "wrong model"
+    report = (final or {}).get("text", "")
+    if report and end != "wrong model":
+        report = (f"Review: dsh-review {version}, {mode}, "
+                  f"{MODEL} {EFFORT}\n\n{report}")
+    (out / "report.md").write_text(report)
+    result = {"version": version, "mode": mode,
+              "usd": round(spent, 4), "cap": cap, "steps": steps,
+              "seconds": round(time.time() - began), "tokens": tokens,
+              "model": models, "end": end}
+    (out / "result.json").write_text(json.dumps(result) + "\n")
+    print(json.dumps(result))
+    return 0 if end == "completed" else 1
+
+
+def main():
+    p = argparse.ArgumentParser(
+        prog="dsh-review", description=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("head", help="revision to review")
+    p.add_argument("--repo", default=str(TOOLS.parent / "src"),
+                   help="server checkout (default: src/ of the harness)")
+    p.add_argument("--base", help="default: merge base with origin/master")
+    p.add_argument("--release", help="release branch to compare with")
+    p.add_argument("--task", help="file that replaces the general task, "
+                   "for example a list of claims to disprove")
+    p.add_argument("--full", action="store_true",
+                   help="a git worktree in place of the pack")
+    p.add_argument("--cap", type=float,
+                   help="stop at this estimated price, USD "
+                   "(default 0.30, --full 0.45)")
+    p.add_argument("--review-version", default=VERSION, metavar="N",
+                   help=f"number of the review version (default {VERSION})")
+    p.add_argument("--out", help="a folder that does not exist yet")
+    p.add_argument("--peak", action="store_true",
+                   help="start in the double price hours too")
+    p.add_argument("--dry", action="store_true",
+                   help="build the job and the prompt, start no model")
+    args = p.parse_args()
+
+    cap = args.cap if args.cap is not None else (0.45 if args.full else 0.30)
+    if not cap > 0:
+        stop("--cap must be above 0")
+    limit = 2700 if args.full else 1500
+    now = datetime.datetime.now(datetime.timezone.utc)
+    later = now + datetime.timedelta(seconds=limit)
+    if not (args.dry or args.peak) and (double_price(now) or double_price(later)):
+        stop("double price hours now or before the run can end: "
+             "wait, or add --peak")
+
+    repo = pathlib.Path(args.repo).resolve()
+    commit = "{}^{{commit}}".format
+    head = git(repo, "rev-parse", "--verify", commit(args.head))
+    release = (git(repo, "rev-parse", "--verify", commit(args.release))
+               if args.release else None)
+    base = (git(repo, "rev-parse", "--verify", commit(args.base)) if args.base
+            else default_base(repo, head, release))
+    count = git(repo, "rev-list", "--count", f"{base}..{head}")
+    print(f"base {base[:10]}, {count} commit(s) under review", flush=True)
+    mode = "full" if args.full else "pack"
+    out = pathlib.Path(args.out or TOOLS.parent / "run/dsh-review"
+                       / f"{head[:10]}-{mode}").resolve()
+    if out.exists():
+        stop(f"{out} exists: a second paid run needs another --out")
+    out.mkdir(parents=True)
+
+    job = prepare(repo, out, head, base, release, args.full, args.task)
+    if args.dry:
+        size = sum(f.stat().st_size for f in (out / "prompt.txt",
+                                              job / "pack.txt") if f.exists())
+        print(f"dry run: {review_version(args.review_version, args.task)}, "
+              f"{mode}, cap ${cap}, prompt and pack {size} bytes, {out}")
+        return 0
+    version = review_version(args.review_version, args.task)
+    return review(boxed(out, job, repo, args.full), out, cap, limit, version,
+                  mode)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
