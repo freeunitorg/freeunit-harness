@@ -143,7 +143,7 @@ export async function main([verb, a, b]: string[]): Promise<number> {
       { encoding: 'utf8', maxBuffer: 1 << 26 });
     if (!diff) throw new Error('no change between these commits');
     const choice = await ask(
-      `Choose what to measure for this change, as little as answers "is it slower?". First find the code that runs for each request, connection or message; a change outside of it (start, stop, configuration, error branches, tests, documentation) needs no benchmark. Answer with one \`\`\`json object: {"cases":["at most six names from the list"],"why":"one sentence"}.\n\n${Object.entries(CASES).map(([k, v]) => `${k}: ${v}`).join('\n')}`,
+      `Choose what to measure for this change, as little as answers "is it slower?". First find the code that runs for each request, connection or message; a change outside of it (start, stop, configuration, error branches, tests, documentation) needs no benchmark. The Python cases run through libunit (src/nxt_unit*), and so do the ws-* cases, which talk to a Python ASGI application: a change to the libunit message path needs at least one ws case. Answer with one \`\`\`json object: {"cases":["at most six names from the list"],"why":"one sentence"}.\n\n${Object.entries(CASES).map(([k, v]) => `${k}: ${v}`).join('\n')}`,
       diff);
     if (choice) console.log(`--- the choice of ${MODEL} ---\n${choice.trim()}\n`); // kept, to judge the model later
     const cases = picked(choice);
