@@ -35,6 +35,7 @@ How FreeUnit works, written against the source tree, and how this harness is run
 | [host-roles.md](host-roles.md) | which machine does which job: `tools/hosts`, roles from `run/lab.env`, and why host names never live in tracked files |
 | [task-ledger.md](task-ledger.md) | the task ledger: one file per task, `tools/task`, claims, leases, gates, briefs and the Claude Code hooks |
 | [agent-messages.md](agent-messages.md) | the line format of the agent message bus (`tools/inbox`) |
+| [relay.md](relay.md) | the cross-machine channel: one GitHub issue, `tools/relay`, claim lines and perf requests from machines with no lab |
 | [signals.md](signals.md) | fixed signals of pull requests and machines on that bus (`tools/signals`): rules, who answers, several machines |
 | [checked.md](checked.md) | the register of checked claims (`tools/checked`): a phrase of the docs, the line of code, the version, the verdict; merging copies |
 | [post.md](post.md) | letters between machines (`tools/post`): address, attachments, receipts, sending again |
@@ -43,6 +44,7 @@ How FreeUnit works, written against the source tree, and how this harness is run
 | [outside-bots.md](outside-bots.md) | Muse, Grok, Dot, Meta AI and Gemini as readers of public pages: who can do what, how to write a job, how to check a report. Draft. |
 | [model-routing.md](model-routing.md) | which LLM gets which job; what may leave Claude (embargoed GHSA, client code). Draft. |
 | [review-pipeline.md](review-pipeline.md) | who reviews a change (DeepSeek, Codex, Fable, Sonnet), in what order, cost and skip rules per stage; a request-a-review cheat sheet. Draft. |
+| [autonomous-work.md](autonomous-work.md) | what an agent may do without supervision, with which model and check, what stays with the maintainer; each rule marked as measured here or only reported. Draft. |
 | [context-priming.md](context-priming.md) | when to load router + libunit + port whole into one 1M subagent, which pack level for which task, how to brief it; built by `tools/build-pack.py` |
 | [public-harness-plan.md](public-harness-plan.md) | plan to publish this harness: scrub inventory, `check-public.sh` spec, agent survey, contribution recipes with token budgets, repository shape, phases. Plan, 2026-10-07. |
 
