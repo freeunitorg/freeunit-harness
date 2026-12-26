@@ -42,6 +42,8 @@ records a claim. Permission comes from the maintainer, outside the log.
 | `ttl_min` | int | minutes after which an unanswered request is void |
 | `verdict` | string | `CLAIM`, `NO CLAIM`, `NOISY`, `INVALID`, `BUSY`, `no-blocker`, `blocker`, `failed` |
 
+`tools/checked` ([checked.md](checked.md)) and `tools/post` ([post.md](post.md)) describe their own `x-fu-` keys.
+
 Open namespace: `x-<agent>-<name>`, for example `x-pi-model`. An agent invents keys there
 freely. A key outside both sets is still valid JSON and is ignored; it is a hint that the
 reserved table needs a row.
