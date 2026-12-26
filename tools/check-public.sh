@@ -208,11 +208,11 @@ def main():
                 msgn = 0
                 continue
             if in_msg:
-                if line.startswith("\0END"):
-                    in_msg = False
-                    continue
+                # A message may end without a newline, as a squash merge of GitHub can: the NUL then ends its last line.
+                body, end, _ = line.partition("\0END")
                 msgn += 1
-                scan("history:%s:message" % sha, msgn, line)
+                scan("history:%s:message" % sha, msgn, body)
+                in_msg = not end
                 continue
             if line.startswith("+++ "):
                 path = line[6:] if line.startswith("+++ b/") else ""
