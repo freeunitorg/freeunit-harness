@@ -58,6 +58,7 @@ TARGET=${SSH_USER:+$SSH_USER@}$PERF_HOST
 RD=$REMOTE_WORKDIR/scaling
 LOCAL=${LAB_RESULTS:-$HARNESS/run/perf-lab}/scaling
 CLAIM_REC=$LOCAL/.claim
+BENCH_LOCK=${BENCH_LOCK:-/tmp/fu-bench.lock}  # the lock of tools/bench_slot.py
 
 rsh() { ssh -o BatchMode=yes "$TARGET" "$@"; }
 q() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }   # quote for the remote shell
@@ -67,7 +68,30 @@ q() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }   # quote for
 # perflab-1 claim whose expiry is 10 minutes past and whose pid is gone is stale.
 # Prints the names of the live ones. $1 is our own claim file, or empty.
 # shellcheck disable=SC2016  # the remote shell expands it
-OTHER_CLAIMS='other_claims() {
+OTHER_CLAIMS='drop_dead_lock() {  # a lock of a dead shell job; bench_slot.py takes over its own (job=)
+    [ -d "$1" ] && [ -f "$1/holder" ] || return 0
+    [ -n "$(find "$1" -prune -user "$(id -u)")" ] || return 0  # only our own lock: its holder names a container
+    [ -e "$1.guard" ] || (umask 0; : > "$1.guard") 2>/dev/null
+    [ -r "$1.guard" ] || return 0
+    (
+        flock -w 10 8 || exit 0
+        grep -q "^job=." "$1/holder" && exit 0
+        dl_p=$(sed -n "s/^pid=//p" "$1/holder"); dl_s=$(sed -n "s/^start=//p" "$1/holder")
+        dl_b=$(sed -n "s/^boot=//p" "$1/holder")
+        [ -n "$dl_p" ] && [ -n "$dl_s" ] && [ -n "$dl_b" ] || exit 0
+        [ "$dl_b" = "$(cat /proc/sys/kernel/random/boot_id)" ] \
+            && [ "$(sed "s/.*) //" "/proc/$dl_p/stat" 2>/dev/null | cut -d" " -f20)" = "$dl_s" ] && exit 0
+        dl_c=$(sed -n "s/^container=//p" "$1/holder")
+        if [ -n "$dl_c" ]; then  # keep the lock while that container may still measure
+            docker rm -f "$dl_c" >/dev/null 2>&1
+            dl_l=$(docker ps -aq --filter "name=^$dl_c\$") || exit 0
+            [ -z "$dl_l" ] || exit 0
+        fi
+        mv "$1" "$1.old-$$" 2>/dev/null && rm -rf "$1.old-$$"
+    ) 8< "$1.guard"
+    return 0
+}
+other_claims() {
     now=$(date +%s)
     for f in "$CLAIM_DIR"/CLAIMED-*; do
         [ -e "$f" ] || continue
@@ -80,6 +104,11 @@ OTHER_CLAIMS='other_claims() {
         fi
         printf " %s" "${f##*/}"
     done
+    l=$BENCH_LOCK  # tools/bench_slot.py
+    drop_dead_lock "$l"
+    [ -d "$l" ] && { [ -z "$1" ] || ! grep -qxF "claim=$1" "$l/holder" 2>/dev/null; } \
+        && printf " %s" "$(cat "$l/owner" 2>/dev/null)"
+    :
 }'
 
 # A tree name or a tag is one path component of a remote path that build and
@@ -96,7 +125,7 @@ stage_claim() {
     min=${1:-240}
     [ -s "$CLAIM_REC" ] && die "already claimed: $(claim_file) (run.sh release first)"
     claim="$CLAIM_DIR/CLAIMED-perflab-scaling-$(date +%Y%m%dT%H%M%S)"
-    out=$(rsh "CLAIM_DIR=$(q "$CLAIM_DIR") LEGACY_CLAIM_MAX_H=$(q "${LEGACY_CLAIM_MAX_H:-72}") sh -s" <<EOF
+    out=$(rsh "BENCH_LOCK=$(q "$BENCH_LOCK") CLAIM_DIR=$(q "$CLAIM_DIR") LEGACY_CLAIM_MAX_H=$(q "${LEGACY_CLAIM_MAX_H:-72}") sh -s" <<EOF
 set -eu
 $OTHER_CLAIMS
 mkdir -p "\$CLAIM_DIR"
@@ -104,6 +133,7 @@ exec 9> "\$CLAIM_DIR/.perflab.lock"
 flock -w 60 9 || { echo "BUSY: the claim lock is held"; exit 75; }
 o=\$(other_claims "")
 [ -z "\$o" ] || { printf '%s\n' "BUSY: claimed by:\$o"; exit 75; }
+mkdir "\$BENCH_LOCK" 2>/dev/null || { echo "BUSY: \$BENCH_LOCK is held"; exit 75; }
 # 9>&-: the holder must not inherit the lock. It lives for the whole claim, and
 # tools/perf-lab/remote.sh takes the same lock before it reads the claims.
 nohup sleep $((min * 60)) >/dev/null 2>&1 9>&- &
@@ -111,6 +141,10 @@ pid=\$!
 now=\$(date +%s)
 printf 'format=perflab-1\nwho=%s\npurpose=scaling kit\nhost=%s\npid=%s\nstarted=%s\nexpires=%s\n' \
     "\$(id -un)@\$(uname -n)" "\$(uname -n)" "\$pid" "\$now" "\$((now + $min * 60))" > $(q "$claim")
+echo "scaling kit, \$(id -un)" > "\$BENCH_LOCK/owner"
+printf 'pid=%s\nstart=%s\nboot=%s\nowner=scaling kit\nclaim=%s\n' "\$pid" \
+    "\$(sed 's/.*) //' /proc/\$pid/stat | cut -d' ' -f20)" \
+    "\$(cat /proc/sys/kernel/random/boot_id)" $(q "$claim") > "\$BENCH_LOCK/holder"
 echo "pid=\$pid"
 EOF
     ) || { printf '%s\n' "$out"; exit 75; }
@@ -143,6 +177,7 @@ if [ -n "\$pid" ] && [ "\$(cat /proc/\$pid/comm 2>/dev/null)" = sleep ]; then
 fi
 [ -z "\$pid" ] || echo "pid \$pid is not the holder; not killed"
 rm -f "\$f"
+if grep -qxF "claim=\$f" $(q "$BENCH_LOCK/holder") 2>/dev/null; then rm -rf $(q "$BENCH_LOCK"); fi
 EOF
     )
     rm -f "$CLAIM_REC"
@@ -292,7 +327,7 @@ stage_watch() {
     check_name tag "$tag"; check_name file "$file"
     out=$RD/results/$tag
     while :; do
-        st=$(rsh "CLAIM_DIR=$(q "$CLAIM_DIR") LEGACY_CLAIM_MAX_H=$(q "${LEGACY_CLAIM_MAX_H:-72}") sh -s" <<EOF
+        st=$(rsh "BENCH_LOCK=$(q "$BENCH_LOCK") CLAIM_DIR=$(q "$CLAIM_DIR") LEGACY_CLAIM_MAX_H=$(q "${LEGACY_CLAIM_MAX_H:-72}") sh -s" <<EOF
 $OTHER_CLAIMS
 if [ -f $(q "$out/FAILED") ]; then printf '%s\n' "FAILED \$(cat $(q "$out/FAILED"))"; exit 0; fi
 if [ -f $(q "$out/DONE") ] && [ -s $(q "$out/$file") ]; then echo DONE; exit 0; fi

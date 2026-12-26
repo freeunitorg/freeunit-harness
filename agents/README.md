@@ -25,6 +25,7 @@ nothing here restates them.
 | [`bug-verifier`](bug-verifier.md) | the shortlist of a bug hunt | each candidate reproduced or disproved by a run, with a small patch and a test |
 | [`release-orchestrator`](release-orchestrator.md) | a merge order to hold across many hours and several branch moves | the next exact command, for a human to run |
 | [`remote-builder`](remote-builder.md) | a build, a codegen, or a test run that must happen off this laptop | the artifact, its provenance, and a fidelity check |
+| [`bench-keeper`](bench-keeper.md) | a job for a shared bench host, or a host that runs out of disk | the job's own output, where the results are, and the disk budget |
 | [`packaging-archaeologist`](packaging-archaeologist.md) | "which distros can build this, and until when" | a table where every cell cites a fetched source |
 
 ## Model and effort in Claude Code
