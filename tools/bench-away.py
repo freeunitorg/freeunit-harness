@@ -202,7 +202,12 @@ def cmd_run(a):
         time.sleep(20 if a.plan == "full" else 3)
 
     costs = f"the machine {a.host} still costs money; delete it when you have what you need from it."
-    if far(f"test -s {FAR}/results.tar.gz").returncode:
+    there = far(f"test -s {FAR}/results.tar.gz").returncode
+    if there not in (0, 1):  # ssh itself failed: nothing is known about the results
+        say("no connection; do not delete anything, run the same command again")
+        say(costs)
+        return 1
+    if there:
         say(f"no results: the session failed (exit {code.decode().strip()}), the log is above and in {FAR}/log there. "
             f"To start again, remove {FAR} on the machine and run this command again.")
         say(costs)

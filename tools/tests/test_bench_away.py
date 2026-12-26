@@ -72,7 +72,7 @@ class Refusals(unittest.TestCase):
 class Run(unittest.TestCase):
     """cmd_run with an ssh that runs the command here."""
 
-    def run_session(self, results):
+    def run_session(self, results, drop=False):
         with tempfile.TemporaryDirectory() as tmp:
             far, out = os.path.join(tmp, "far"), os.path.join(tmp, "out")
             os.makedirs(far)
@@ -83,6 +83,8 @@ class Run(unittest.TestCase):
                 hashlib.sha256(b"b").hexdigest()
             if results:
                 files[far + "/results.tar.gz"] = "r"
+            if drop:  # the connection fails on the question about the results
+                files[ssh] = files[ssh].replace('eval "$c"', 'case "$c" in *"test -s"*) exit 255;; esac\neval "$c"')
             for path, text in files.items():
                 with open(path, "w") as f:
                     f.write(text)
@@ -100,6 +102,12 @@ class Run(unittest.TestCase):
         self.assertEqual((code, got), (7, []))
         self.assertIn("no results", said)
         self.assertIn("still costs money", said)
+
+    def test_a_dropped_connection_is_not_a_failed_session(self):
+        code, said, _ = self.run_session(results=True, drop=True)
+        self.assertEqual(code, 1)
+        self.assertIn("do not delete anything", said)
+        self.assertNotIn("no results", said)
 
     def test_results_are_copied(self):
         code, said, got = self.run_session(results=True)
