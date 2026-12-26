@@ -15,6 +15,10 @@ class TrailerTest(unittest.TestCase):
     def problems(self, text):
         return ct.check(text, CANON, ALIAS)
 
+    def test_script_is_executable(self):
+        # Skills run tools/check-trailers.py directly, not through python3.
+        self.assertTrue(os.access(SCRIPT, os.X_OK), SCRIPT)
+
     def test_clean_commit(self):
         msg = "lib: fix\n\nBody.\n\nCo-Authored-By: Claude Opus 5.5 %s\nReviewed-by: Claude Fable 5.1 %s\nReviewed-by: DeepSeek V4.1 Flash\n" % (ADDR, ADDR)
         self.assertEqual(self.problems(msg), [])
