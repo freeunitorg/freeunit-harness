@@ -8,6 +8,8 @@ image in the job, the build and the run happen inside that container.
   a1, a2  two copies of the last release; their difference is the noise
   b1      the candidate
 
+With "soak": seconds in the job, a1 and b1 run one long load instead (soak.py).
+
 All three run at the same time on their own ports, and take turns on every case,
 so a slow drift of the host hits them alike. The server is pinned to one core
 and the load generator to another.
@@ -19,6 +21,7 @@ import contextlib
 import http.client
 import json
 import os
+import platform
 import re
 import shutil
 import signal
@@ -32,6 +35,7 @@ import traceback
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import judge  # noqa: E402
+import soak  # noqa: E402
 
 LOCK = "/tmp/fu-bench.lock"  # shared with every other benchmark on the host
 BUSY = 75
@@ -233,7 +237,7 @@ class Server:
         if r.status != 200:
             raise RuntimeError(f"{self.side} {method} {uri}: {r.status} {text!r}")
 
-    def configure(self):
+    def configure(self, body=16 << 20):
         def at(offset):
             return "127.0.0.1:%d" % (self.port + offset)
 
@@ -246,7 +250,7 @@ class Server:
         if self.bench.job["php"] == "none":
             php = python("wsgi", 1)  # the php cases do not run then
         self.ctl("PUT", "/config", json.dumps({
-            "settings": {"listen_threads": 1, "http": {"max_body_size": 16 << 20}},
+            "settings": {"listen_threads": 1, "http": {"max_body_size": body}},
             "listeners": {
                 at(0): {"pass": "routes/main"},
                 at(1): {"pass": "routes/main", "tls": {"certificate": "bench"}},
@@ -535,7 +539,10 @@ def in_container(job, path, root):
 def inner(job, path, root):
     build(root, job)
     wait_quiet(job["busy"], 600)
-    result = Bench(job, root).run()
+    bench = Bench(job, root)
+    result = soak.run(bench, Server, HERE) if job.get("soak") else bench.run()
+    result["arch"] = platform.machine()
+    result["libc"] = "glibc" if platform.libc_ver()[0] == "glibc" else "musl"
     with open(path + ".tmp", "w") as f:
         json.dump(result, f)
     os.replace(path + ".tmp", os.path.dirname(path) + "/result.json")
