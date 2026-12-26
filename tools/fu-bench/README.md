@@ -24,6 +24,7 @@ same and there is no summary (`change` then measures all cases).
 | `ROLES` | `run/lab.env` | as `--roles` |
 | `REPO` | `.` | git directory that holds both commits of `change` |
 | `RETRIES`, `RETRY_SECONDS` | 3, 600 | a busy host (exit 75) |
+| `SERVER_CPU`, `LOAD_CPU` | 0, 1 | two physical cores, when 0 and 1 are one |
 
 Exit code: 1 NO, 2 the run failed, 75 a host stayed busy, 3 UNKNOWN, 0 YES.
 A YES here does not replace `release-bench.py --check` right before the tag.
