@@ -9,7 +9,7 @@ crontab. Each program needs only a `package.sh`; the commands are the same for a
 | `install` | files, user, first round, check; the schedule comes last |
 | `check` | files unchanged, schedule in place, cron runs, the package's own check |
 | `status` | state, since when, schedule, size of the data, the package's own lines |
-| `update` | new files, a round, the check; when one fails, the old files and the old schedule come back |
+| `update` | new files, a round, the check; when one fails, the program folder and the schedule come back as they were |
 | `remove` | takes the program and the schedule; the data, the settings and the user stay |
 | `purge` | shows what would go; `purge --apply` deletes everything, the data too |
 
@@ -42,8 +42,8 @@ Example: [tests/host-pkg/demo/package.sh](../tests/host-pkg/demo/package.sh).
 
 ## Limits
 
-- An update brings back files and schedule after a failure, not the data: a program that changes the form of its data
-  must be able to read the old form. What `pkg_prepare` made is not brought back either.
+- An update brings back the program folder and the schedule after a failure, not the data: a program that changes the
+  form of its data must be able to read the old form.
 - Something that is on the host already and was not put there by `pkg.sh` is refused, never taken over.
 - No OpenRC services, no crontab of root, no routes of FreeUnit, no tokens: do these by hand, as the package says.
 - Tested in a container of Alpine only: `tools/tests/host-pkg/run.sh` (needs docker). CI does not run it.

@@ -34,6 +34,11 @@ expect 1 'none' status
 expect 1 'not installed by this installer' remove
 expect 1 'not installed by this installer' purge --apply
 
+addgroup -S fu-demo
+expect 1 'a group fu-demo exists' install
+is 'a strange group stays' grep -q '^fu-demo:' /etc/group
+delgroup fu-demo
+
 adduser -S -D -H fu-demo
 expect 1 'did not make it' install
 is 'a strange user stays' id fu-demo
@@ -67,22 +72,46 @@ is 'and takes its new file away' no test -e $L/extra
 expect 0 'fu-demo works' check
 cp /t/tests/host-pkg/demo/round.sh "$P/round.sh"
 
+rm $L/round.sh
+expect 0 'Updated fu-demo' update
+expect 0 'fu-demo works' check
+
+# The new files cannot be written: a folder stands where one of them goes.
+before=$(cat $L/round.sh $T)
+echo new >"$P/blocked"
+mkdir -p $L/.new.blocked/in-the-way $L/blocked/in-the-way
+sed -i 's/^FILES=extra/FILES=blocked/' "$P/package.sh"
+grep -q '^FILES=blocked' "$P/package.sh" || bad 'the package has no FILES line'
+expect 1 'the old files and the old schedule are back' update
+is 'files that could not be written leave the old program and schedule' test "$(cat $L/round.sh $T)" = "$before"
+sed -i '/^FILES=blocked/d' "$P/package.sh"
+rm -rf $L/.new.blocked $L/blocked "$P/blocked"
+
+# A settings file that the package does not name any more is still the owner's.
+sed -i "s/^SETTINGS=.*/SETTINGS=''/" "$P/package.sh"
+
 su -s /bin/sh fu-demo -c 'sleep 30' &
 job=$!
 sleep 1
 expect 1 'still at work' remove
 is 'nothing is deleted under a running round' test -x $L/round.sh
+expect 1 'the schedule is off' remove
+crontab -u fu-demo - </var/lib/fu-pkg/fu-demo/schedule
+expect 1 'the schedule is back' update
+is 'an update that cannot start keeps the schedule' test -e $T
 kill "$job" 2>/dev/null || :
 wait "$job" 2>/dev/null || :
 expect 0 'Removed fu-demo' remove
 is 'remove keeps the data' test -s $D/rounds
-is 'remove keeps the settings' grep -q mine $L/demo.conf
+is 'remove keeps the settings, also one that left the package' grep -q mine $L/demo.conf
+cp /t/tests/host-pkg/demo/package.sh "$P/package.sh"
+sed -i 's/ old.sh//' "$P/package.sh"
 is 'remove takes the program' no test -e $L/round.sh
 is 'remove takes what prepare made' no test -e $L/made-by-prepare
 is 'remove takes the schedule' no test -e $T
 expect 1 'state: removed' check
 expect 0 'Installed fu-demo' install
-is 'the data are used again' test "$(wc -l <$D/rounds)" = 3
+is 'the data are used again' test "$(wc -l <$D/rounds)" = 4
 is 'the settings are used again' grep -q mine $L/demo.conf
 
 expect 0 'Nothing was changed' purge

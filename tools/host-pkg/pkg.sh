@@ -97,11 +97,12 @@ running() {     # process ids of the user of the package
 quiet() {       # the schedule is off: let the last round end
     i=0
     while [ -n "$(running)" ]; do
-        [ "$i" -lt "${PKG_WAIT:-60}" ] || die "still at work after $i s: $(running). The schedule is off, no file was touched. Run $command again later."
+        [ "$i" -lt "${PKG_WAIT:-60}" ] || return 1
         sleep 1
         i=$((i + 1))
     done
 }
+busy() { die "still at work after ${PKG_WAIT:-60} s: $(running). No file was touched, $1. Run $command again later."; }
 
 problems() {
     for c in crontab flock install sha256sum su $NEEDS; do
@@ -114,6 +115,7 @@ problems() {
     fi
     if [ "$(state)" = none ]; then
         ! id "$NAME" >/dev/null 2>&1 || say "a user $NAME exists, and this installer did not make it"
+        ! grep -q "^$NAME:" /etc/group || say "a group $NAME exists, and this installer did not make it"
         for p in "$LIB" "$DIR" "$TAB"; do
             [ ! -e "$p" ] || say "$p exists, and this installer did not make it"
         done
@@ -129,18 +131,24 @@ put() {         # put MODE FILE...: whole files only, a round never sees half of
     mode=$1
     shift
     for f in "$@"; do
-        install -m "$mode" "$from/$f" "$LIB/.new.$f"
-        mv "$LIB/.new.$f" "$LIB/$f"
+        install -m "$mode" "$from/$f" "$LIB/.new.$f" || return 1
+        mv "$LIB/.new.$f" "$LIB/$f" || return 1
     done
 }
 
-put_files() {
-    install -d -m 755 "$LIB"
+put_files() {   # called in "if" and before "||", where set -e does not work: each step returns its failure
+    install -d -m 755 "$LIB" || return 1
+    # Settings of each version that was here, so that remove keeps them.
+    for f in $SETTINGS; do
+        grep -qxF "$f" "$BOOK/settings" 2>/dev/null || say "$f" >>"$BOOK/settings" || return 1
+    done
     # shellcheck disable=SC2086
-    { put 644 $FILES; put 755 $SCRIPTS; }
+    put 644 $FILES || return 1
+    # shellcheck disable=SC2086
+    put 755 $SCRIPTS || return 1
     for f in $SETTINGS; do
         if [ ! -e "$LIB/$f" ]; then
-            put 644 "$f"
+            put 644 "$f" || return 1
         elif ! cmp -s "$from/$f" "$LIB/$f"; then
             say "Kept your $LIB/$f, the package has another one."
         fi
@@ -150,8 +158,22 @@ put_files() {
         case " $FILES $SCRIPTS $SETTINGS " in *" $f "*) ;; *) rm -f "${LIB:?}/$f" ;; esac
     done
     # shellcheck disable=SC2086
-    (cd "$LIB" && sha256sum $FILES $SCRIPTS) >"$BOOK/package.sums.new"
+    (cd "$LIB" && sha256sum $FILES $SCRIPTS) >"$BOOK/package.sums.new" || return 1
     mv "$BOOK/package.sums.new" "$BOOK/package.sums"
+}
+
+save_previous() {   # the whole program folder as it is, also with files missing or changed
+    rm -rf "$BOOK/previous" && install -d -m 700 "$BOOK/previous" || return 1
+    [ ! -d "$LIB" ] || cp -a "$LIB" "$BOOK/previous/lib" || return 1
+    cp -p "$BOOK/package.sums" "$BOOK/previous/package.sums" && cp -p "$BOOK/schedule" "$BOOK/previous/schedule"
+}
+
+roll_back() {
+    rm -rf "${LIB:?}"
+    [ ! -d "$BOOK/previous/lib" ] || cp -a "$BOOK/previous/lib" "$LIB"
+    cp -p "$BOOK/previous/package.sums" "$BOOK/package.sums"
+    cp -p "$BOOK/previous/schedule" "$BOOK/schedule"
+    crontab -u "$NAME" - <"$BOOK/schedule"
 }
 
 start() {       # everything after the files; a function called in "if" gets no help from set -e
@@ -161,9 +183,11 @@ start() {       # everything after the files; a function called in "if" gets no 
 }
 
 take_files() {
+    kept=" $SETTINGS "
+    [ ! -f "$BOOK/settings" ] || kept="$kept$(tr '\n' ' ' <"$BOOK/settings")"
     set +f
     for f in "$LIB"/* "$LIB"/.[!.]*; do
-        case " $SETTINGS " in *" ${f##*/} "*) ;; *) rm -rf "$f" ;; esac
+        case "$kept" in *" ${f##*/} "*) ;; *) rm -rf "$f" ;; esac
     done
     set -f
     [ ! -d "$LIB" ] || rmdir "$LIB" 2>/dev/null || :
@@ -188,7 +212,7 @@ install)
     grep -q "^$NAME:" /etc/group || addgroup -S "$NAME"
     id "$NAME" >/dev/null 2>&1 || adduser -S -D -H -h "$DIR" -s /sbin/nologin -G "$NAME" "$NAME"
     install -d -m "$DATA_MODE" -o "$NAME" -g "$NAME" "$DIR"
-    put_files
+    put_files || die "the files of $NAME could not be written, there is no schedule. Repair it and run install again, or run remove."
     start || die "$NAME is not finished and has no schedule. Repair it and run install again, or run remove."
     schedule_on
     set_state installed
@@ -201,26 +225,21 @@ update)
     no_problems
     lock
     schedule_off
-    quiet
+    if ! quiet; then
+        # After a broken update there is no good schedule to bring back.
+        [ "$(state)" != installed ] || { crontab -u "$NAME" - <"$BOOK/schedule"; busy 'the schedule is back'; }
+        busy 'the schedule is off'
+    fi
     if [ "$(state)" = installed ]; then     # after a broken update the copy is still the good one
-        rm -rf "$BOOK/previous"
-        install -d -m 700 "$BOOK/previous"
-        awk '{print $2}' "$BOOK/package.sums" | while read -r f; do cp -p "$LIB/$f" "$BOOK/previous/"; done
-        cp -p "$BOOK/package.sums" "$BOOK/previous.sums"
-        cp -p "$BOOK/schedule" "$BOOK/previous.schedule"
+        save_previous || { crontab -u "$NAME" - <"$BOOK/schedule"; die 'the old files could not be saved, nothing was changed'; }
         set_state updating
     fi
-    put_files
-    if start; then
+    if put_files && start; then
         schedule_on
         set_state installed
         say "Updated $NAME."
     else
-        awk '{print $2}' "$BOOK/package.sums" | while read -r f; do rm -f "${LIB:?}/$f"; done
-        awk '{print $2}' "$BOOK/previous.sums" | while read -r f; do cp -p "$BOOK/previous/$f" "$LIB/"; done
-        cp -p "$BOOK/previous.sums" "$BOOK/package.sums"
-        cp -p "$BOOK/previous.schedule" "$BOOK/schedule"
-        crontab -u "$NAME" - <"$BOOK/schedule"
+        roll_back
         set_state installed
         die "the new $NAME does not work, the old files and the old schedule are back"
     fi
@@ -253,9 +272,9 @@ remove)
     [ "$(state)" != none ] || die "$NAME is not installed by this installer"
     lock
     schedule_off
-    quiet
+    quiet || busy 'the schedule is off'
     take_files
-    rm -rf "$BOOK/previous" "$BOOK/previous.sums" "$BOOK/previous.schedule" "$BOOK/package.sums" "$BOOK/schedule"
+    rm -rf "$BOOK/previous" "$BOOK/package.sums" "$BOOK/schedule"
     set_state removed
     say "Removed $NAME. Left: the data in $DIR, the user $NAME, your settings. To delete them too: purge --apply"
     ;;
@@ -271,7 +290,7 @@ purge)
     [ "$(state)" != none ] || die "$NAME is not installed by this installer"
     lock
     schedule_off
-    quiet
+    quiet || busy 'the schedule is off'
     rm -rf "$LIB" "$DIR"
     ! id "$NAME" >/dev/null 2>&1 || deluser "$NAME"
     ! grep -q "^$NAME:" /etc/group || delgroup "$NAME"

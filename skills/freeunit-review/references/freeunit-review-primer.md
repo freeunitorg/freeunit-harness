@@ -41,7 +41,8 @@ the code wins over both)
 - A path used twice (create, then chmod/chown/rename/unlink) can name two
   files when another user can write to the directory. Check who can, which
   mode and owner the file has from its first moment, and links. Prefer the
-  mode at creation and calls on a descriptor.
+  mode at creation and calls on a descriptor (not for a Unix socket file:
+  fchmod() on the socket does not change it; umask() is per process).
 
 Early feedback (docs/style.md, "Close the feedback loop early")
 - State the expected result before each run or check.
