@@ -61,6 +61,23 @@ other_claims() {
     done
 }
 
+drop_dead_lock() {  # a lock of a dead shell job; bench_slot.py takes over its own (job=)
+    [ -d "$1" ] && [ -f "$1/holder" ] || return 0
+    [ -e "$1.guard" ] || (: > "$1.guard") 2>/dev/null
+    [ -r "$1.guard" ] || return 0
+    (
+        flock -w 10 8 || exit 0
+        grep -q "^job=." "$1/holder" && exit 0
+        dl_p=$(sed -n "s/^pid=//p" "$1/holder"); dl_s=$(sed -n "s/^start=//p" "$1/holder")
+        dl_b=$(sed -n "s/^boot=//p" "$1/holder")
+        [ -n "$dl_p" ] && [ -n "$dl_s" ] && [ -n "$dl_b" ] || exit 0
+        [ "$dl_b" = "$(cat /proc/sys/kernel/random/boot_id)" ] \
+            && [ "$(sed "s/.*) //" "/proc/$dl_p/stat" 2>/dev/null | cut -d" " -f20)" = "$dl_s" ] && exit 0
+        mv "$1" "$1.old-$$" 2>/dev/null && rm -rf "$1.old-$$"
+    ) 8< "$1.guard"
+    return 0
+}
+
 # ---- idle gate ----------------------------------------------------------
 cpu_busy_pct() {  # sample /proc/stat over $1 seconds
     cb_a=$(awk '/^cpu /{print $2+$3+$4+$5+$6+$7+$8+$9, $5+$6}' /proc/stat)
@@ -92,6 +109,7 @@ in_window() {
 }
 gate() {  # sets GATE_MSG; 0 idle, 1 busy
     other_claims
+    [ -z "${HOLD:-}" ] && drop_dead_lock "$BENCH_LOCK"
     [ -z "${HOLD:-}" ] && [ -d "$BENCH_LOCK" ] && OTHER="$OTHER $(cat "$BENCH_LOCK/owner" 2>/dev/null)"
     if [ -n "$OTHER" ]; then GATE_MSG="claimed by:$OTHER"; return 1; fi
     if ! in_window; then GATE_MSG="outside PERF_WINDOW $PERF_WINDOW for a ${EST_MIN} min job"; return 1; fi

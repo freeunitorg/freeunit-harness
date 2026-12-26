@@ -29,15 +29,17 @@ tools/bench_slot.py --role alpine clean --root /srv/bench                       
 - A **cache** can be built again. The oldest entries go first, and only as many as the next job needs.
 - A **result** goes when it has a file `collected` in it and that file is older than `days`. Without that file it stays
   for ever, and `status` shows it.
-- Whatever no rule names is shown as `other` and never deleted. A git checkout is never deleted, also when a rule
-  names it.
+- Whatever no rule names is shown as `other` and never deleted. An entry that holds a git checkout, at any depth, is
+  never deleted, also when a rule names it. Nothing with a mount point below it is deleted.
+- `work` and `.bench-slot-trash` in the root belong to the tool: `init` refuses a directory that already has one, and a
+  `work` that the tool did not make is left alone.
 - `"claims": "/srv/projects"` is for a host shared with people who use `CLAIMED-*` files: their claim counts as a lock,
   and a job writes one of its own.
 
 ## After a crash
 
 The lock names its process and the boot of the host. When that process is gone, the next `run` or `clean --apply` takes
-the lock over, stops the processes and labelled containers of the dead job and deletes its work directory. A lock without a process name, for example one made by hand with `mkdir`, is never taken over.
+the lock over, stops the processes and labelled containers of the dead job and deletes its work directory. A lock without a process name, for example one made by hand with `mkdir`, is never taken over. The perf lab also removes the lock of a dead shell job, but not of a dead `bench_slot.py` job.
 
 ## Caches
 

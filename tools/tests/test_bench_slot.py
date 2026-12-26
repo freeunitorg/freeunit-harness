@@ -66,7 +66,7 @@ class BenchSlot(unittest.TestCase):
         os.utime(path + "/collected", (time.time() - days * 86400,) * 2)
 
     def works(self):
-        return [n for n in os.listdir(self.root) if n in ("work", ".trash")]
+        return [n for n in os.listdir(self.root) if n in ("work", ".bench-slot-trash")]
 
     def gone(self, pid):
         try:
@@ -233,6 +233,45 @@ class BenchSlot(unittest.TestCase):
         os.unlink(self.root + "/bench-root.json")
         self.assertEqual(self.slot("clean", "--apply").returncode, 2)
         self.assertEqual(self.run_job("true").returncode, 2)
+
+
+    def test_foreign_work_directory_is_not_deleted(self):
+        other = self.tmp + "/other"
+        os.makedirs(other + "/work/keep")
+        r = sp.run([sys.executable, TOOL, "init", "--root", other, "--quota", "50M"], env=self.env,
+                   stdout=sp.PIPE, stderr=sp.STDOUT, text=True, timeout=60)
+        self.assertEqual(r.returncode, 2, r.stdout)
+        self.put("work", 0)
+        for r in (self.slot("clean", "--apply"), self.run_job("true")):
+            self.assertEqual(r.returncode, 2, r.stdout)
+        self.assertTrue(os.path.exists(self.root + "/work/data"))
+
+    def test_nested_checkout_stays(self):
+        self.rules({"path": "trees/*", "kind": "cache"})
+        self.put("trees/grp/repo/.git", 0)
+        self.put("trees/grp", 45)
+        self.assertEqual(self.run_job("true", "--need", "15M").returncode, 74)
+        self.assertTrue(os.path.exists(self.root + "/trees/grp/data"))
+
+    def test_clean_up_leaves_files_behind_a_link_alone(self):
+        outside = self.tmp + "/outside"
+        with open(outside, "w"):
+            pass
+        os.chmod(outside, 0o644)
+        r = self.run_job(f"mkdir ro none && ln -s {outside} ro/link && chmod 500 ro && chmod 0 none; exit 3")
+        self.assertEqual(r.returncode, 3, r.stdout)
+        self.assertEqual(os.stat(outside).st_mode & 0o777, 0o644)
+        self.assertEqual(self.works(), [])
+
+    def test_dead_perflab_claim_expires(self):
+        claims = self.tmp + "/claims"
+        os.mkdir(claims)
+        with open(self.root + "/bench-root.json", "w") as f:
+            json.dump({"quota": "50M", "floor": "1M", "claims": claims, "rules": []}, f)
+        with open(claims + "/CLAIMED-perflab-1", "w") as f:
+            f.write("format=perflab-1\npid=999999999\nexpires=1\n")
+        r = self.run_job("true")
+        self.assertEqual(r.returncode, 0, r.stdout)
 
 
 if __name__ == "__main__":

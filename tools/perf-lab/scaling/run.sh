@@ -68,7 +68,23 @@ q() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }   # quote for
 # perflab-1 claim whose expiry is 10 minutes past and whose pid is gone is stale.
 # Prints the names of the live ones. $1 is our own claim file, or empty.
 # shellcheck disable=SC2016  # the remote shell expands it
-OTHER_CLAIMS='other_claims() {
+OTHER_CLAIMS='drop_dead_lock() {  # a lock of a dead shell job; bench_slot.py takes over its own (job=)
+    [ -d "$1" ] && [ -f "$1/holder" ] || return 0
+    [ -e "$1.guard" ] || (: > "$1.guard") 2>/dev/null
+    [ -r "$1.guard" ] || return 0
+    (
+        flock -w 10 8 || exit 0
+        grep -q "^job=." "$1/holder" && exit 0
+        dl_p=$(sed -n "s/^pid=//p" "$1/holder"); dl_s=$(sed -n "s/^start=//p" "$1/holder")
+        dl_b=$(sed -n "s/^boot=//p" "$1/holder")
+        [ -n "$dl_p" ] && [ -n "$dl_s" ] && [ -n "$dl_b" ] || exit 0
+        [ "$dl_b" = "$(cat /proc/sys/kernel/random/boot_id)" ] \
+            && [ "$(sed "s/.*) //" "/proc/$dl_p/stat" 2>/dev/null | cut -d" " -f20)" = "$dl_s" ] && exit 0
+        mv "$1" "$1.old-$$" 2>/dev/null && rm -rf "$1.old-$$"
+    ) 8< "$1.guard"
+    return 0
+}
+other_claims() {
     now=$(date +%s)
     for f in "$CLAIM_DIR"/CLAIMED-*; do
         [ -e "$f" ] || continue
@@ -82,6 +98,7 @@ OTHER_CLAIMS='other_claims() {
         printf " %s" "${f##*/}"
     done
     l=$BENCH_LOCK  # tools/bench_slot.py
+    drop_dead_lock "$l"
     [ -d "$l" ] && { [ -z "$1" ] || ! grep -qxF "claim=$1" "$l/holder" 2>/dev/null; } \
         && printf " %s" "$(cat "$l/owner" 2>/dev/null)"
     :
