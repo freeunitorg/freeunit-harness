@@ -5,6 +5,7 @@
 ```sh
 tools/release-bench.py pr/1138            # measure; about 10 minutes, builds included
 tools/release-bench.py --check <commit>   # right before the tag; measures nothing
+tools/release-bench.py pr/1138 --soak 120  # base and candidate side by side for 2 hours
 ```
 
 The last line is the answer, and the exit code says the same.
@@ -28,6 +29,20 @@ seconds in which the application restarts and the configuration reloads under lo
 
 Not covered: Drupal, Node.js, Java, Go, Ruby, Perl, Wasm, compression, njs, OpenTelemetry, and more than one router
 thread. A YES says nothing about them.
+
+## The soak
+
+`--soak MINUTES` runs no cases. The last release and the candidate run at the same time under the same fixed load
+(static, Python WSGI and ASGI, request bodies, PHP, new TLS connections, WebSocket). Every 10 seconds each gets a
+reload, every 30 seconds one of its applications restarts. The router is sampled for memory, shared memory,
+descriptors and bytes of disk IO.
+
+The answer is NO when the candidate crashed, lost more requests than the base (by 0.1% of all and by 10), failed
+more calls of the control API, or its router ends higher than the router of the base (memory or shared memory by 20%
+and 8 MB, descriptors by 10). It is UNKNOWN under 10 minutes or when a side gave no numbers. These limits are first
+guesses: no run of two equal builds has calibrated them yet. A soak writes `soak.json` and never counts for `--check`.
+
+[`tools/fu-bench`](../../tools/fu-bench/README.md) runs the cases and the soak in one command.
 
 ## How it decides
 
@@ -81,7 +96,8 @@ it later. It holds:
 - the answer (`yes`, `no` or `unknown`), crashes, errors, and one plain sentence for a reader who was not there.
 
 `tools/release-bench.py` keeps its own `run/release-bench/<run>/summary.json`, and `--check` reads only that. `run/` is
-local, so copy the record to a place that outlives the machine. There is no public place for the records yet.
+local; `--record DIR` writes these files, for the hosts that have `<ROLE>_BENCH_LABEL`. Copy a record to a place that
+outlives the machine. There is no public place for the records yet.
 
 ## Who starts it
 
