@@ -1,0 +1,112 @@
+# The tool images of Dockerfile.tools on musl: what FreeUnit is packaged for, and
+# what the bench hosts run. docs/tool-images.md says what is in each one.
+#
+#   --target tools   Python, linters and text tools.
+#   --target build   tools plus gcc, clang, Rust, ccache, sccache and the headers
+#                    for unitd and the Python, Perl and PHP modules.
+#   --target debug   build plus gdb, valgrind and strace.
+#   --target bench   tools plus load generators and perf, no compiler.
+#   --target full    all of the above plus Go, Node, Java, Ruby and Rust for
+#                    WebAssembly.
+#
+# A pinned release, not edge: Dockerfile.alpine stays on edge to see a new
+# toolchain first.
+
+ARG BASE=alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
+
+# ---------------------------------------------------------------- tools
+FROM ${BASE} AS tools
+
+RUN apk add --no-cache \
+        ca-certificates curl git jq make procps-ng tar \
+        libxml2-utils libxslt shellcheck \
+        python3 py3-pip
+
+COPY tools-requirements.txt /opt/tools-requirements.txt
+
+RUN python3 -m pip install --no-cache-dir --break-system-packages \
+        --only-binary=:all: -r /opt/tools-requirements.txt
+
+RUN git config --system --add safe.directory /src
+WORKDIR /src
+
+# ---------------------------------------------------------------- fetch
+# Two tools that the distributions do not give us in a usable version, as static
+# binaries. Both run on glibc and on musl. The sccache of Ubuntu 24.04 (0.7.7)
+# caches nothing here, because FreeUnit builds with --remap-path-prefix.
+FROM tools AS fetch
+
+ARG SCCACHE_VERSION=0.23.0
+ARG OHA_VERSION=1.11.0
+RUN set -eu; \
+    case "$(uname -m)" in \
+        x86_64)  s=14a7dbbc66390341a5107c442d01e2c79b384d9730eaa5e480c7fbb75133fecb; \
+                 o=732e865f47dfbcd30ddb2a46ef18e50362944ee4d14ffc8b7ab9c55349620083; oarch=amd64 ;; \
+        aarch64) s=1fbb6f1e11cd2ffff123b448c45d4b436f79f308a7134a9f1bfb3f1138109007; \
+                 o=44134298e97549522f84f9f7b81e6d58981b53bc61e8a1c359dbfa15930b432e; oarch=arm64 ;; \
+        *) echo "unsupported architecture" >&2; exit 1 ;; \
+    esac; \
+    name="sccache-v$SCCACHE_VERSION-$(uname -m)-unknown-linux-musl"; \
+    curl -fsSL --retry 3 -o /tmp/sccache.tgz \
+        "https://github.com/mozilla/sccache/releases/download/v$SCCACHE_VERSION/$name.tar.gz"; \
+    echo "$s  /tmp/sccache.tgz" | sha256sum -c -; \
+    tar -xzf /tmp/sccache.tgz -C /tmp; \
+    mkdir -p /opt/bin; \
+    cp "/tmp/$name/sccache" /opt/bin/sccache; \
+    curl -fsSL --retry 3 -o /opt/bin/oha \
+        "https://github.com/hatoo/oha/releases/download/v$OHA_VERSION/oha-linux-$oarch"; \
+    echo "$o  /opt/bin/oha" | sha256sum -c -; \
+    chmod 0755 /opt/bin/sccache /opt/bin/oha
+
+# ---------------------------------------------------------------- build
+FROM tools AS build
+
+RUN apk add --no-cache \
+        build-base bash ccache cmake pkgconf pahole \
+        clang clang-dev clang-extra-tools llvm compiler-rt \
+        openssl openssl-dev pcre2-dev linux-headers \
+        zlib-dev zstd-dev brotli-dev \
+        python3-dev perl-dev php85-dev php85-embed \
+        rust cargo apache2-utils
+
+# Alpine suffixes php-config and keeps libphp.so below /usr/lib/php85. PHP 8.5
+# headers need -Wno-attributes with gcc. See Dockerfile.alpine.
+ENV PHP_CONFIG=php-config85 \
+    PHP_LIB_PATH=/usr/lib/php85 \
+    UNIT_CC_OPT=-Wno-attributes
+
+# Alpine ships the ccache links ready made.
+ENV PATH=/usr/lib/ccache/bin:$PATH \
+    CCACHE_DIR=/cache/ccache \
+    CCACHE_MAXSIZE=500M
+RUN test -L /usr/lib/ccache/bin/cc \
+    && mkdir -p /cache/ccache && chmod 1777 /cache /cache/ccache
+
+# sccache for Rust, on request: `-e RUSTC_WRAPPER=sccache`. It finds a crate only
+# under the same path, so mount the checkout at /src. Release checks use no cache.
+COPY --from=fetch /opt/bin/sccache /usr/local/bin/sccache
+ENV SCCACHE_DIR=/cache/sccache \
+    SCCACHE_CACHE_SIZE=2G
+RUN mkdir -p /cache/sccache && chmod 1777 /cache /cache/sccache
+
+# ---------------------------------------------------------------- debug
+FROM build AS debug
+
+RUN apk add --no-cache gdb valgrind strace
+
+# ---------------------------------------------------------------- bench
+# perf needs --cap-add PERFMON (or --privileged) at run time.
+FROM tools AS bench
+
+RUN apk add --no-cache perf wrk nghttp2 apache2-utils
+
+COPY --from=fetch /opt/bin/oha /usr/local/bin/oha
+
+# ---------------------------------------------------------------- full
+FROM debug AS full
+
+RUN apk add --no-cache \
+        perf wrk nghttp2 \
+        go nodejs npm openjdk25-jdk ruby-dev rust-wasm
+
+COPY --from=fetch /opt/bin/oha /usr/local/bin/oha

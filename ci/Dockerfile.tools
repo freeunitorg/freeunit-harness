@@ -74,6 +74,34 @@ RUN apt-get -y update && apt-get -y install --no-install-recommends \
 ENV TLA2TOOLS=/opt/tla2tools.jar
 COPY --from=tlc --chmod=0644 /opt/tla2tools.jar /opt/tla2tools.jar
 
+# ---------------------------------------------------------------- fetch
+# Two tools that the distributions do not give us in a usable version, as static
+# binaries. Both run on glibc and on musl. The sccache of Ubuntu 24.04 (0.7.7)
+# caches nothing here, because FreeUnit builds with --remap-path-prefix.
+FROM tools AS fetch
+
+ARG SCCACHE_VERSION=0.23.0
+ARG OHA_VERSION=1.11.0
+RUN set -eu; \
+    case "$(uname -m)" in \
+        x86_64)  s=14a7dbbc66390341a5107c442d01e2c79b384d9730eaa5e480c7fbb75133fecb; \
+                 o=732e865f47dfbcd30ddb2a46ef18e50362944ee4d14ffc8b7ab9c55349620083; oarch=amd64 ;; \
+        aarch64) s=1fbb6f1e11cd2ffff123b448c45d4b436f79f308a7134a9f1bfb3f1138109007; \
+                 o=44134298e97549522f84f9f7b81e6d58981b53bc61e8a1c359dbfa15930b432e; oarch=arm64 ;; \
+        *) echo "unsupported architecture" >&2; exit 1 ;; \
+    esac; \
+    name="sccache-v$SCCACHE_VERSION-$(uname -m)-unknown-linux-musl"; \
+    curl -fsSL --retry 3 -o /tmp/sccache.tgz \
+        "https://github.com/mozilla/sccache/releases/download/v$SCCACHE_VERSION/$name.tar.gz"; \
+    echo "$s  /tmp/sccache.tgz" | sha256sum -c -; \
+    tar -xzf /tmp/sccache.tgz -C /tmp; \
+    mkdir -p /opt/bin; \
+    cp "/tmp/$name/sccache" /opt/bin/sccache; \
+    curl -fsSL --retry 3 -o /opt/bin/oha \
+        "https://github.com/hatoo/oha/releases/download/v$OHA_VERSION/oha-linux-$oarch"; \
+    echo "$o  /opt/bin/oha" | sha256sum -c -; \
+    chmod 0755 /opt/bin/sccache /opt/bin/oha
+
 # ---------------------------------------------------------------- build
 FROM tools AS build
 
@@ -124,3 +152,52 @@ ENV PATH=/usr/lib/ccache:$PATH \
     CCACHE_MAXSIZE=500M
 RUN update-ccache-symlinks && test -L /usr/lib/ccache/cc \
     && mkdir -p /cache/ccache && chmod 1777 /cache /cache/ccache
+
+# sccache for Rust, on request: `-e RUSTC_WRAPPER=sccache`. It finds a crate only
+# under the same path, so mount the checkout at /src. Release checks use no cache.
+COPY --from=fetch /opt/bin/sccache /usr/local/bin/sccache
+ENV SCCACHE_DIR=/cache/sccache \
+    SCCACHE_CACHE_SIZE=2G
+RUN mkdir -p /cache/sccache && chmod 1777 /cache /cache/sccache
+
+# ---------------------------------------------------------------- debug
+FROM build AS debug
+
+ARG DEBIAN_FRONTEND=noninteractive
+
+RUN apt-get -y update && apt-get -y install --no-install-recommends \
+        gdb valgrind strace \
+    && rm -rf /var/lib/apt/lists/*
+
+# ---------------------------------------------------------------- bench
+# perf needs --cap-add PERFMON (or --privileged) at run time.
+FROM tools AS bench
+
+ARG DEBIAN_FRONTEND=noninteractive
+
+RUN apt-get -y update && apt-get -y install --no-install-recommends \
+        linux-perf wrk nghttp2-client apache2-utils \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY --from=fetch /opt/bin/oha /usr/local/bin/oha
+
+# ---------------------------------------------------------------- full
+# One version of each language. CI tests several; this image is for work by hand.
+FROM debug AS full
+
+ARG DEBIAN_FRONTEND=noninteractive
+
+RUN apt-get -y update && apt-get -y install --no-install-recommends \
+        linux-perf wrk nghttp2-client \
+        golang-go nodejs npm default-jdk-headless ruby-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY --from=fetch /opt/bin/oha /usr/local/bin/oha
+
+RUN rustup target add wasm32-wasip1 wasm32-wasip2 && chmod -R a+w "$CARGO_HOME"
+
+# Ubuntu puts libruby below the multiarch directory and auto/modules/ruby does
+# not look there. The same link as in Dockerfile.dev.
+RUN for f in "/usr/lib/$(dpkg-architecture -q DEB_HOST_MULTIARCH)"/libruby-*.so; do \
+        ln -sf "$f" "/usr/lib/$(basename "$f")"; \
+    done
