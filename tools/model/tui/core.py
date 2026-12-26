@@ -22,6 +22,8 @@ CLI_PATH = HARNESS_ROOT / "tools" / "model" / "cli.py"
 CLI_MODULE = "tools.model.cli"
 HISTORY_MAX = 20
 
+LINE_MAX = 16 * 1024 * 1024  # bytes of one output line; the asyncio default of 64 KiB is too small
+
 
 @dataclass
 class Option:
@@ -185,12 +187,19 @@ class Runner:
             raise RuntimeError("a command is already running")
         self.proc = await asyncio.create_subprocess_exec(
             *argv, cwd=self.cwd, env=self.env, stdin=asyncio.subprocess.DEVNULL,
-            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT, limit=LINE_MAX,
             start_new_session=True)
 
     async def lines(self) -> AsyncIterator[str]:
         assert self.proc is not None and self.proc.stdout is not None
-        async for raw in self.proc.stdout:
+        while True:
+            try:
+                raw = await self.proc.stdout.readline()
+            except ValueError:  # longer than LINE_MAX: the reader drops it and goes on
+                yield f"[a line over {LINE_MAX} bytes was cut]"
+                continue
+            if not raw:
+                return
             yield raw.decode("utf-8", "replace").rstrip("\n")
 
     async def wait(self) -> int:

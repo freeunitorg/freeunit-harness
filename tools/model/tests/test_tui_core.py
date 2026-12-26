@@ -64,6 +64,13 @@ class RunnerTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(sorted(lines), ["a", "b"])
         self.assertFalse(r.running)
 
+    async def test_a_line_over_64_kib_is_read(self):
+        r = Runner(HARNESS_ROOT)
+        await r.start([sys.executable, "-c", "print('x' * 200000); print('end')"])
+        lines = [ln async for ln in r.lines()]
+        self.assertEqual(await asyncio.wait_for(r.wait(), 10), 0)
+        self.assertEqual([len(lines[0]), lines[1]], [200000, "end"])
+
     async def _start_sleeper(self, r, ignore_term):
         code = ("import signal, time\n"
                 + ("signal.signal(signal.SIGTERM, signal.SIG_IGN)\n" if ignore_term else "")
