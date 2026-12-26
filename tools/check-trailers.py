@@ -23,6 +23,8 @@ Rules (AGENTS.md, "Conventions here", the Trailers item):
   for example "Co-Authored-By: Claude Opus 5.5 (claude 2.1.302)"; other models carry no address.
 - In a comment (-c), no model carries an address: no "<...>", no email address
   and no "@" in the model name. Another "@" in the harness is accepted.
+- A comment may add "Harness: <name>" and "Tools: <list>" lines in the same
+  trailer block, for example "Harness: Muse". They take a non-empty value.
 - Trailers sit in the last paragraph, one per line, with no blank line between them
   and no text after them.
 - Claude-Session trailers are not allowed.
@@ -39,6 +41,7 @@ ADDR = "<noreply@anthropic.com>"
 # "(claude 2.1.302)": the Claude Code version that ran the model; stands in for the address.
 CLAUDE_VER = re.compile(r"\(claude \d+\.\d+\.\d+\)$")
 KEYS = ("co-authored-by", "reviewed-by")
+EXTRA_KEYS = {"harness": "Harness", "tools": "Tools"}
 # An email address: a plain or quoted local part, "@", then a domain with a dot whose
 # last label starts with a letter, or an address literal such as "[192.0.2.1]".
 # Unicode counts on both sides. "agent@lab", "x@y" and "dsh@0.2.1" are not addresses.
@@ -105,6 +108,13 @@ def check(text, canon, alias, comment=False):
         key, value = m.group(1), m.group(2).strip()
         if key.lower() == "claude-session":
             problems.append("line %d: Claude-Session trailers are not allowed" % i)
+            continue
+        if key.lower() in EXTRA_KEYS:
+            found.append(i)
+            if key != EXTRA_KEYS[key.lower()]:
+                problems.append("line %d: spell the key %s" % (i, EXTRA_KEYS[key.lower()]))
+            if not value:
+                problems.append("line %d: %s takes a value" % (i, EXTRA_KEYS[key.lower()]))
             continue
         if key.lower() not in KEYS:
             continue
