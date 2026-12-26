@@ -2,7 +2,7 @@
 
 Run: python3 -m unittest discover -s tools/tests -v
 """
-import csv, os, shutil, subprocess, sys, tempfile, unittest
+import csv, json, os, shutil, subprocess, sys, tempfile, unittest
 
 sys.dont_write_bytecode = True
 TOOLS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -40,10 +40,10 @@ class BugStatsTest(unittest.TestCase):
         r = self.build()
         self.assertEqual(r.returncode, 0, r.stderr)
         for name in ("bug_class.csv", "bug_component.csv", "bug_matrix.csv", "bug_year.csv"):
-            self.assertEqual(sum(int(x["count"]) for x in self.rows(name)), 649, name)
+            self.assertEqual(sum(int(x["count"]) for x in self.rows(name)), 701, name)
         self.assertEqual(self.rows("bug_month.csv")[-1],
-                         {"month": "2026-12", "count": "30", "open": "44"})
-        self.assertEqual(sum(int(x["bugs"]) for x in self.rows("release_prs.csv")), 74)
+                         {"month": "2026-12", "count": "82", "open": "0"})
+        self.assertEqual(sum(int(x["bugs"]) for x in self.rows("release_prs.csv")), 82)
 
     def test_same_input_same_bytes(self):
         self.build("out"), self.build("again")
@@ -60,7 +60,28 @@ class BugStatsTest(unittest.TestCase):
         self.assertEqual(r.returncode, 1)
         self.assertIn("commit 6c4bd867", r.stderr)
 
+    def reopen(self, number):
+        path = os.path.join(self.data, "snapshot-2026-12-23.json")
+        with open(path) as f:
+            snap = json.load(f)
+        snap["prs"][number].update(state="open", merged=False)
+        with open(path, "w") as f:
+            json.dump(snap, f)
+
+    def test_open_pull_requests(self):
+        # 992 gives 3 bugs, 993 gives 1, and 1131 is the alternative to another one.
+        self.edit("pr-labels.csv", "\n992,--pid none,feature,,,,,\n",
+                  "\n992,--pid none,bug,process,logic,,,3\n")
+        self.edit("pr-labels.csv", "\n993,--control none,feature,,,,,\n",
+                  "\n993,--control none,bug,process,logic,,,\n")
+        self.reopen("1131")
+        r = self.build()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.rows("bug_month.csv")[-1],
+                         {"month": "2026-12", "count": "82", "open": "4"})
+
     def test_open_bugs_must_be_a_number(self):
+        self.reopen("1150")
         self.edit("pr-labels.csv", ",several,several,not stated,,11\n", ",several,several,not stated,,many\n")
         r = self.build()
         self.assertEqual(r.returncode, 1)

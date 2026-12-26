@@ -40,7 +40,7 @@ three small tasks, and it needs only a browser.
 | `skills/` | Verified procedures in the Agent Skills format (https://agentskills.io): a short `SKILL.md` plus `references/`. Start at [docs/skills.md](docs/skills.md). Skill names start with `freeunit-`. |
 | `docs/` | How the server works, and how the harness is run. Index: [docs/README.md](docs/README.md). |
 | `agents/` | Briefs for delegated work, one file per narrow job. Start at [agents/README.md](agents/README.md). |
-| `ci/` | Build environments (`Dockerfile.dev`, `Dockerfile.alpine`) for `make ci-local` and `tools/test-isolated`. |
+| `ci/` | Build environments (`Dockerfile.dev`, `Dockerfile.alpine`) for `make ci-local` and `tools/test-isolated`, and the shared tool images (`Dockerfile.tools`, see [docs/tool-images.md](docs/tool-images.md)). |
 | `quests/` | Small guided tasks for newcomers. Start at [quests/first-evening](quests/first-evening/README.md). |
 | `tools/` | Runnable tools. Each script's header comment is its documentation. |
 
@@ -71,12 +71,15 @@ repositories, with a classification per item, in `run/index/INDEX.md` (`tools/pr
 The fields and their words are in [docs/issue-classification.md](docs/issue-classification.md).
 `run/` does not survive a cloud container: `pr-index export` and `import` carry the
 classification to an artifact database and back.
+`tools/model-quorum` asks several open models for one blind vote each on a public pull request,
+through OpenCode or OpenRouter ([skill](skills/freeunit-quorum/SKILL.md)).
 `tools/check-public.sh` fails when a file to be committed carries a private detail
 (`make check-public`). `tools/build-pack.py` builds one text file of the router,
 libunit and port IPC source for a long-context model ([docs/context-priming.md](docs/context-priming.md)).
 Performance: `tools/bench-engines.sh` (A/B of two builds, noise floor first),
 `tools/bench-release.sh` and `tools/bench-crossover.py` (release A/B with swapped slots),
-`tools/bench-startup.sh` (startup latency), and the perf lab: `tools/perf-job.sh` runs
+`tools/bench-startup.sh` (startup latency), `tools/release-bench.py` (the yes or no before a
+release tag, [docs/perf/release-bench.md](docs/perf/release-bench.md)), and the perf lab: `tools/perf-job.sh` runs
 one job on the lab machine, `tools/perf-compare.py` writes the verdict,
 `tools/perf-bisect.sh` finds the first slower commit ([docs/perf/perf-lab.md](docs/perf/perf-lab.md)).
 
@@ -131,7 +134,7 @@ the global symbols of `sbin/unitd`, `lib/libunit.a`, `lib/libnxt.a` and the modu
 
 ### Local gates before a push
 
-`tools/gates/run-gates` runs seven gates against a FreeUnit checkout. Each gate prints
+`tools/gates/run-gates` runs eight gates against a FreeUnit checkout. Each gate prints
 `G<n>: PASS` or `G<n>: FAIL`. The exit status is not zero when a gate failed. Each gate
 copies a CI job. When that CI job changes, the gate must follow.
 
@@ -144,13 +147,14 @@ copies a CI job. When that CI job changes, the gate must follow.
 | G5 | the ast-grep rule tests and the baseline check | `ast-grep` in `.github/workflows/lint-astgrep.yml` |
 | G6 | the `@contract` comment check | none; this gate is local only |
 | G7 | mixed atomic/plain accesses: `clang-query` over `src/*.c`, compared with a baseline | none; this gate is local only |
+| G8 | report-only: `dash -n` and busybox `ash -n` on each `#!/bin/sh` script, and greps for the traps in [docs/shell.md](docs/shell.md) | `shellcheck and parse` in `.github/workflows/lint-shell.yml` runs shellcheck and `dash -n` and fails; the `ash -n` half and the greps are local only |
 
 Pass the checkout with `-s`, the same option `tools/unit-build` takes. Without `-s` the
 script uses `$UNIT_SRC`, else the harness `./src`. A tree that holds no `./configure` is
 refused with exit code 2 before any gate runs.
 
 ```bash
-tools/gates/run-gates -s src                  # the default set: G5, G6 and G7
+tools/gates/run-gates -s src                  # the default set: G5, G6, G7 and G8
 tools/gates/run-gates -s /path/to/worktree -g 5
 tools/gates/run-gates -g 6
 ```
@@ -182,11 +186,18 @@ local, a global initializer and the next-port-id reset in the child); it was gen
 on freeunit master `4a0271cc5` with `661c0d5ea` (#730, #736, #742, #749 and #752 merged,
 plus the `src/nxt_unit.c` `parked` and `quit_pending` fix), so a checkout without them
 reports the sites they fix, which is correct until they merge. A run takes about 30
-seconds, most of it the configure. `-g 5,6` leaves G7 out on a machine without
+seconds, most of it the configure. `-g 5,6,8` leaves G7 out on a machine without
 `clang-query`.
 
+G8 runs `tools/gates/shell_check` on each tracked `#!/bin/sh` file of the checkout:
+`dash -n`, busybox `ash -n` (with a local busybox, or `alpine:3.22` in docker), and greps
+for the three traps in [docs/shell.md](docs/shell.md) that `shellcheck -s sh` misses. It
+is report-only: it prints `WARN:` lines and then `G8: PASS`, failing only when the
+checkout cannot be read or holds no `#!/bin/sh` scripts. A run takes under one second
+with local `dash` and `busybox`.
+
 G1 to G4 build. They refuse to run unless you pass `--allow-local-build`, and the
-default gate set, `5,6,7`, contains no building gate for the same reason. Two harness
+default gate set, `5,6,7,8`, contains no building gate for the same reason. Two harness
 rules say that build does not belong here. A build belongs on the build host, not on
 this machine:
 `tools/unit-build -t remote -H build --hardening tests`. And `./configure` rewrites the

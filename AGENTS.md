@@ -208,13 +208,14 @@ which CI does not have. In public text, name a machine by its role
   symbol; if you cannot verify it, label it inline as unverified.
 - `tools/check-style`, `tools/ci-local` and `tools/gates/run-gates` mirror the server
   repo's workflows. They are not a second opinion about what "clean" means. When CI
-  changes, they follow. `run-gates -s <checkout>` is the pre-push set: G5, G6 and G7 by
-  default (G7 needs `clang-query` and `clang`; `-g 5,6` leaves it out), and G1 to G4 only
+  changes, they follow. `run-gates -s <checkout>` is the pre-push set: G5, G6, G7 and G8 by
+  default (G7 needs `clang-query` and `clang`; `-g 5,6,8` leaves it out; G8 is report-only), and G1 to G4 only
   with `--allow-local-build`, because a build belongs on the build host. The gate table is in [README.md](README.md), section "Local gates before a
   push".
 - If the source disagrees with a doc, the source wins and the doc gets fixed.
 - Trailers: `Co-Authored-By: <model>` for the model that wrote the code, and
-  `Reviewed-by: <model>` only for a model whose finding changed the commit.
+  `Reviewed-by: <model>` only for a model whose finding changed the commit. How to write
+  Muse, Dot, Grok and agy: [replies skill](skills/freeunit-replies/SKILL.md).
   Spell the model as `tools/reviewers.txt` does; only the model name is checked
   against it. Ask for the harness that ran the model and write it in parentheses
   only when the answer is complete, name and version
