@@ -14,18 +14,32 @@
 
 ARG BASE=alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 
+# ---------------------------------------------------------------- wheels
+# Not every Python tool has a wheel for musl: ast-grep-cli has none, tree-sitter
+# none for aarch64. Build those once here, so that tools needs no compiler and
+# has the same versions as the Ubuntu image.
+FROM ${BASE} AS wheels
+
+RUN apk add --no-cache build-base python3-dev py3-pip rust cargo
+COPY tools-requirements.txt /opt/tools-requirements.txt
+RUN pip wheel --no-cache-dir -r /opt/tools-requirements.txt -w /wheels
+
 # ---------------------------------------------------------------- tools
 FROM ${BASE} AS tools
 
+# libgcc: the ast-grep wheel built above needs it. bash and dash: the shell
+# gates call them by name.
 RUN apk add --no-cache \
-        ca-certificates curl git jq make procps-ng tar \
+        bash ca-certificates curl dash git jq libgcc make procps-ng tar \
         libxml2-utils libxslt shellcheck \
         python3 py3-pip
 
 COPY tools-requirements.txt /opt/tools-requirements.txt
+COPY --from=wheels /wheels /tmp/wheels
 
 RUN python3 -m pip install --no-cache-dir --break-system-packages \
-        --only-binary=:all: -r /opt/tools-requirements.txt
+        --no-index --find-links /tmp/wheels -r /opt/tools-requirements.txt \
+    && rm -rf /tmp/wheels
 
 RUN git config --system --add safe.directory /src
 WORKDIR /src
@@ -62,7 +76,7 @@ RUN set -eu; \
 FROM tools AS build
 
 RUN apk add --no-cache \
-        build-base bash ccache cmake pkgconf pahole \
+        build-base ccache cmake pkgconf pahole \
         clang clang-dev clang-extra-tools llvm compiler-rt \
         openssl openssl-dev pcre2-dev linux-headers \
         zlib-dev zstd-dev brotli-dev \

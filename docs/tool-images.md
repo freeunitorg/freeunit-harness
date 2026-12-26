@@ -19,9 +19,12 @@ job uses them yet.
 The sizes are from x86-64 builds of the Ubuntu images, `tools` and `model` on
 2026-12-22, the others on 2026-12-26.
 
-Alpine 3.25.1 has `tools`, `build`, `debug`, `bench` and `full`, without TLC and
-without the unpacked sizes above: they are not measured. Its `full` takes Rust for
-WebAssembly from the `rust-wasm` package and has one Rust, the one of Alpine.
+Alpine 3.25.1 has `tools`, `build`, `debug`, `bench` and `full`, without TLC. To
+download: `tools` 66 MB, `build` 605 MB, `debug` 653 MB, `bench` 147 MB, `full`
+1.14 GB (x86-64, 2026-12-26). Its compilers are Alpine's: Rust 1.100, not 1.95, and
+`full` takes Rust for WebAssembly from the `rust-wasm` package. `ast-grep-cli` and,
+on arm64, `tree-sitter` have no wheel for musl, so the first build compiles them,
+which takes some minutes.
 
 Main versions: gcc 15.2, clang 21.1, Rust 1.95.0, Python 3.14, PHP 8.5, shellcheck
 0.11.0, ast-grep 0.45.3. The Ubuntu packages move with each build of the image; the
