@@ -124,6 +124,7 @@ def cmd_pack(a):
             copy = shutil.copytree if os.path.isdir(f"{HERE}/{part}") else shutil.copy2
             copy(f"{HERE}/{part}", f"{d}/kit/{part}")
         shutil.copy2(a.oha, d + "/oha")
+        os.chmod(d + "/oha", 0o755)  # a shared folder or a download may drop the mode
         for item in a.trees:
             name, _, ref = item.partition("=")
             if not re.fullmatch(r"[A-Za-z0-9]+", name) or not ref:
