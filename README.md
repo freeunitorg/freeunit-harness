@@ -70,6 +70,9 @@ is the task ledger and `tools/inbox` the message bus that agents share
 repositories, with a classification per item, in `run/index/INDEX.md` (`tools/pr-index sync`).
 `tools/model-quorum` asks several open models for one blind vote each on a public pull request,
 through OpenCode or OpenRouter ([skill](skills/freeunit-quorum/SKILL.md)).
+The fields and their words are in [docs/issue-classification.md](docs/issue-classification.md).
+`run/` does not survive a cloud container: `pr-index export` and `import` carry the
+classification to an artifact database and back.
 `tools/check-public.sh` fails when a file to be committed carries a private detail
 (`make check-public`). `tools/build-pack.py` builds one text file of the router,
 libunit and port IPC source for a long-context model ([docs/context-priming.md](docs/context-priming.md)).

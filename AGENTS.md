@@ -149,6 +149,20 @@ ends delete the instance **and** its public IP and block volumes, which can surv
 instance deletion. If you cannot delete it, say so in the session summary with
 its name and zone.
 
+**A cloud session can lose its container between two turns.** Everything that is only
+on its disk goes: `run/` (the task ledger, the bus, `run/index`), `/tmp`, worktrees and
+unpushed commits. A 24-commit branch and a bug triage were lost this way in December 2026.
+So in a cloud session:
+
+- Push a work-in-progress branch after each finished step, not at the end.
+- Put reports, tables and other results where the maintainer keeps them (the project
+  files or an artifact) in the turn that makes them.
+- Before you classify issues, read [docs/issue-classification.md](docs/issue-classification.md)
+  and run `tools/pr-index import <file>`; after `merge`,
+  `tools/pr-index export` and send the writes. The header of the tool has the order.
+
+Titles, states and files of pull requests need no copy: `pr-index fetch` reads them again.
+
 ## Tasks and the public check
 
 Shared work is tracked in the task ledger, one file per task under `run/tasks/`
