@@ -19,6 +19,9 @@
 # hard way.
 
 set -u
+case ${1:-} in
+    -h|--help) sed -n '2,/^set -u$/p' "$0" | sed 's/^# \{0,1\}//; $d'; exit 0 ;;
+esac
 
 die() { printf 'unitd-ctl: %s\n' "$*" >&2; exit 1; }
 
@@ -238,5 +241,5 @@ case "${1:-}" in
     status)  cmd_status ;;
     logs)    cmd_logs ;;
     config)  cmd_config ;;
-    *) die "usage: unitd-ctl {start|stop|restart|status|logs|config}" ;;
+    *) echo "usage: unitd-ctl {start|stop|restart|status|logs|config}" >&2; exit 2 ;;
 esac

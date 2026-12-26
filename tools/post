@@ -1,0 +1,168 @@
+#!/usr/bin/env python3
+"""post -- letters between machines: addresses, attachments, receipts. A letter is a line of the bus (docs/post.md).
+  post send <name>@<office> <title> [--type T] [--file F]... [--cost-usd N] [--kind fact|request|finding]
+  post pack <office>          print a bundle for that office: every letter without a receipt, and our receipts
+  post take [--unsigned]      read a bundle from stdin; each letter comes in once and gets a receipt
+  post box <name>             the letters for that name here
+  post save <id> <dir>        write the attachments of a letter into a new directory
+  post sent                   our letters: delivered or waiting
+POST_OFFICE is the name of this office. The log is the one of tools/inbox (INBOX_LOG), attachments are in POST_FILES
+(default run/post). INBOX_KEY signs what we write; take needs INBOX_SIGNERS, or --unsigned for a bundle you made yourself.
+Exit 1: something was refused, it stays with the sender. Exit 2: usage."""
+import argparse, base64, datetime, hashlib, importlib.machinery, importlib.util, json, os, re, sys
+HERE = os.path.dirname(os.path.abspath(__file__))
+FILES = os.environ.get("POST_FILES") or os.path.join(HERE, "..", "run", "post")
+LETTER, COUNT = 1 << 20, 8                                        # attachments of one letter: bytes in all, number
+BUNDLE, STORE = 8 << 20, int(os.environ.get("POST_MAX") or 64 << 20)     # attachments of one bundle, of the whole office
+AGAIN = datetime.timedelta(days=7)                                # a receipt goes into every bundle for this long
+NAME, OFFICE = r"[A-Za-z0-9][\w.-]{0,79}", r"[a-z0-9][a-z0-9-]{0,31}"
+
+loader = importlib.machinery.SourceFileLoader("inbox", os.path.join(HERE, "inbox")); sys.dont_write_bytecode = True
+inbox = importlib.util.module_from_spec(importlib.util.spec_from_loader("inbox", loader)); loader.exec_module(inbox)
+
+def sha(data): return hashlib.sha256(data).hexdigest()
+
+def here():
+    me = os.environ.get("POST_OFFICE", "")
+    if not re.fullmatch(OFFICE, me): inbox.usage("POST_OFFICE is not set, or not a name like fu-ops")
+    return me
+
+def letter(line):                                                 # a letter or a receipt as a dict, or None
+    p, t = inbox.parse(line), inbox.tail_of(line)
+    if not p or not inbox.LINE.match(line) or not line.isprintable(): return None
+    if any(not re.fullmatch(OFFICE, str(t.get(k, ""))) for k in ("x-fu-office", "x-fu-for")): return None
+    files = t.get("x-fu-files", [])
+    if not isinstance(files, list) or len(files) > COUNT: return None
+    for f in files:
+        if not isinstance(f, dict) or type(f.get("size")) is not int or f["size"] < 0: return None
+        if not re.fullmatch(NAME, str(f.get("name", ""))) or not re.fullmatch(r"[0-9a-f]{64}", str(f.get("sha256", ""))): return None
+    if sum(f["size"] for f in files) > LETTER or len({f["name"] for f in files}) < len(files): return None
+    receipt = t.get("x-fu-receipt")
+    if receipt and p["sender"] != f"post@{t['x-fu-office']}": return None          # only the office itself signs for a letter
+    return dict(p, tail=t, line=line, sha=sha(line.encode()), src=t["x-fu-office"], dst=t["x-fu-for"], files=files, receipt=receipt)
+
+def letters(): return [l for l in map(letter, inbox.read_log()) if l]
+
+def path(digest): return os.path.join(FILES, digest)
+
+def store(digest, data):
+    if os.path.exists(path(digest)): return
+    os.makedirs(FILES, mode=0o700, exist_ok=True)
+    with open(os.open(path(digest) + ".new", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as f: f.write(data)
+    os.replace(path(digest) + ".new", path(digest))
+
+def stored(): return sum(e.stat().st_size for e in os.scandir(FILES)) if os.path.isdir(FILES) else 0
+
+def write(kind, text, tail):
+    line = inbox.compose(kind, text, json.dumps(tail, ensure_ascii=False))[1]
+    if not letter(line) or len(line) > 4000: sys.exit("post: wrong name of a file or too much in one letter")
+    inbox.append(line); return letter(line)
+
+def send(a):
+    name, _, office = a.to.partition("@")
+    if not re.fullmatch(NAME, name) or not re.fullmatch(OFFICE, office): inbox.usage("the address is <name>@<office>")
+    data = []
+    for f in a.file:
+        with open(f, "rb") as h: data.append((os.path.basename(f), h.read(LETTER + 1)))
+    if len(data) > COUNT or sum(len(d) for _, d in data) > LETTER: sys.exit(f"post: at most {COUNT} files and {LETTER} bytes in one letter")
+    tail = {"to": name, "x-fu-office": here(), "x-fu-for": office, "x-fu-type": a.type}
+    if a.cost_usd is not None: tail["x-fu-cost-usd"] = a.cost_usd
+    if data: tail["x-fu-files"] = [{"name": n, "size": len(d), "sha256": sha(d)} for n, d in data]
+    with inbox.locked():
+        for _, d in data: store(sha(d), d)
+        print(write(a.kind, a.title, tail)["id"])
+
+def pack(a):
+    me, now = here(), datetime.datetime.now(datetime.timezone.utc)
+    recent = (now - AGAIN).strftime("%Y-%m-%dT%H:%M:%SZ")
+    every = letters(); done = {(l["receipt"], l["src"]) for l in every if l["receipt"]}; out, size = set(), 0
+    for l in every:
+        if l["src"] != me or l["dst"] != a.office: continue
+        if l["receipt"] and l["ts"] < recent or (l["sha"], a.office) in done: continue
+        size += sum(f["size"] for f in l["files"])
+        if size > BUNDLE: print("post: the bundle is full, the rest goes next time", file=sys.stderr); break
+        for f in l["files"]:                                      # the attachments stand before their letter
+            if f["sha256"] in out: continue
+            with open(path(f["sha256"]), "rb") as h: print(json.dumps({"sha256": f["sha256"], "data": base64.b64encode(h.read()).decode()}))
+            out.add(f["sha256"])
+        print(json.dumps({"line": l["line"]}))
+
+def take(a):
+    me, signers, now = here(), os.environ.get("INBOX_SIGNERS"), datetime.datetime.now(datetime.timezone.utc)
+    if not a.unsigned and not (signers and os.path.exists(signers)): inbox.usage("take needs INBOX_SIGNERS")
+    came, new, again, receipts, bad = {}, 0, 0, 0, 0
+    raw = sys.stdin.buffer.read(2 * BUNDLE + 1)
+    if len(raw) > 2 * BUNDLE: sys.exit("post: this bundle is too big")
+    def refuse(why, what): nonlocal bad; bad += 1; print(f"post: refused, {why}: {ascii(what[:60])}", file=sys.stderr)
+    recent = (now - AGAIN).strftime("%Y-%m-%dT%H:%M:%SZ")
+    with inbox.locked():
+        every = letters(); have = {l["line"] for l in every}; sent = {l["sha"]: l for l in every if l["src"] == me}
+        signed_for = {l["receipt"]: l["ts"] for l in every if l["receipt"] and l["src"] == me}
+        for row in raw.decode("utf-8", "replace").splitlines():
+            try: d = json.loads(row); d["sha256" if "data" in d else "line"]
+            except (ValueError, KeyError, TypeError): refuse("not a row of a bundle", row); continue
+            if "data" in d:
+                try: blob = base64.b64decode(d["data"], validate=True)
+                except (ValueError, TypeError): refuse("a broken attachment", row); continue
+                if sha(blob) == d["sha256"]: came[d["sha256"]] = blob
+                else: refuse("an attachment does not have its hash", row)
+                continue
+            l = letter(d["line"]) if isinstance(d["line"], str) else None
+            why = "not a letter" if not l else f"it is for {l['dst']}" if l["dst"] != me else "" if a.unsigned else inbox.refusal(l["line"], signers, now)
+            if why: refuse(why, str(d["line"])); continue
+            if l["receipt"]:
+                if sent.get(l["receipt"], {}).get("dst") != l["src"]: refuse("a receipt for no letter of ours", l["line"])
+                elif l["line"] not in have: inbox.append(l["line"]); have.add(l["line"]); receipts += 1
+                continue
+            if l["line"] not in have:
+                blobs = {f["sha256"]: came.get(f["sha256"]) for f in l["files"] if not os.path.exists(path(f["sha256"]))}
+                if None in blobs.values(): refuse("an attachment is missing", l["line"]); continue
+                if any(len(came[f["sha256"]]) != f["size"] for f in l["files"] if f["sha256"] in blobs): refuse("a wrong size", l["line"]); continue
+                if stored() + sum(map(len, blobs.values())) > STORE: refuse("this office is full", l["line"]); continue
+                for k, b in blobs.items(): store(k, b)
+                inbox.append(l["line"]); have.add(l["line"]); new += 1
+            else: again += 1
+            if signed_for.get(l["sha"], "") < recent:             # none yet, or too old to be in our bundles
+                os.environ["INBOX_SENDER"] = f"post@{me}"
+                r = write("ack", "received", {"re": l["id"], "x-fu-receipt": l["sha"], "x-fu-office": me, "x-fu-for": l["src"]})
+                signed_for[l["sha"]] = r["ts"]
+    print(f"post: {new} new, {again} again, {receipts} receipts, {bad} refused")
+    return 1 if bad else 0
+
+def row(l, state=""):
+    files = ", ".join(f"{f['name']} ({f['size']})" for f in l["files"])
+    cost = f"  ${l['tail']['x-fu-cost-usd']}" if "x-fu-cost-usd" in l["tail"] else ""
+    text = next(l["body"][:m.start()] for m in re.finditer(r' (?=\{")', l["body"]) if inbox.tail_of(l["body"][m.start():]) == l["tail"])
+    print(f"{state}{l['id']}  {l['ts']}  {l['sender']}, {l['src']} -> {l['tail'].get('to')}@{l['dst']}  {l['kind']} {l['tail'].get('x-fu-type')}{cost}\n    {text}" + (f"\n    files: {files}" if files else ""))
+
+def box(a):
+    for l in letters():
+        if l["dst"] == here() and l["tail"].get("to") == a.name and not l["receipt"]: row(l)
+
+def sent(a):
+    every = letters(); done = {(l["receipt"], l["src"]) for l in every if l["receipt"]}
+    for l in every:
+        if l["src"] == here() and not l["receipt"]: row(l, "delivered  " if (l["sha"], l["dst"]) in done else "WAITING    ")
+
+def save(a):
+    found = [l for l in letters() if l["id"] == a.id and l["files"]]
+    if len(found) != 1: sys.exit(f"post: {len(found)} letters with attachments and this id")
+    os.mkdir(a.dir, 0o700)                                        # a new directory, so nothing is written over
+    for f in found[0]["files"]:
+        with open(path(f["sha256"]), "rb") as src, open(os.path.join(a.dir, f["name"]), "wb") as dst: dst.write(src.read())
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    s = p.add_subparsers(dest="cmd", required=True)
+    c = s.add_parser("send"); c.set_defaults(run=send); c.add_argument("to"); c.add_argument("title"); c.add_argument("--type", default="text")
+    c.add_argument("--file", action="append", default=[]); c.add_argument("--cost-usd", type=float)
+    c.add_argument("--kind", choices=("fact", "request", "finding"), default="fact")
+    c = s.add_parser("pack"); c.set_defaults(run=pack); c.add_argument("office")
+    c = s.add_parser("take"); c.set_defaults(run=take); c.add_argument("--unsigned", action="store_true")
+    c = s.add_parser("box"); c.set_defaults(run=box); c.add_argument("name")
+    c = s.add_parser("save"); c.set_defaults(run=save); c.add_argument("id"); c.add_argument("dir")
+    c = s.add_parser("sent"); c.set_defaults(run=sent)
+    a = p.parse_args(); sys.exit(a.run(a))
+
+if __name__ == "__main__":
+    main()

@@ -3,6 +3,8 @@
 name: independent-verifier
 description: >-
   Re-derives one already-checked FreeUnit claim from the artifact, not from a summary. Use when a claim is about to become public: a PR body, a changelog line, a release note or a safe-to-merge.
+model: sonnet
+effort: high
 tools: Read, Grep, Glob, Bash, WebFetch
 ---
 # Role: independent-verifier

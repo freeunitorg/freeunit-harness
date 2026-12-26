@@ -1,0 +1,344 @@
+#!/usr/bin/env python3
+"""Look at this computer and run a FreeUnit job that fits it.
+
+Usage:
+  ./job                       what is on this computer and which jobs fit
+                              (on Windows: py job)
+  ./job run ID                run a job; it shows the command and asks first
+        --with java|docker    choose where to run it (default: java, then docker)
+        --threads N           processor threads to use (default: half of them)
+        --yes                 do not ask
+  ./job compare A B           compare the results of two people
+
+A job names an exact commit, the checksums of its files and its limits
+(jobs.json). The result is a small file in results/. Nothing is sent anywhere.
+
+Exit: 0 fine, 1 the check failed or the results differ, 2 it could not run.
+"""
+import argparse
+import hashlib
+import json
+import os
+import pathlib
+import platform
+import re
+import shlex
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+
+HERE = pathlib.Path(__file__).resolve().parent
+CITY = 'https://freeunit.andypost.dev/town/'
+COMMAND = 'py job' if os.name == 'nt' else './job'
+# Exit codes of TLC: 0 no error; 11 deadlock, 12 safety, 13 liveness.
+TLC_VERDICT = {0: 'holds', 11: 'broken', 12: 'broken', 13: 'broken'}
+
+
+class Stop(Exception):
+    """The job cannot run; the text says why."""
+
+
+def output(*command):
+    """The output of a command, or None when it is missing or fails."""
+    try:
+        done = subprocess.run(command, stdout=subprocess.PIPE, timeout=20,
+                              stderr=subprocess.STDOUT, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return done.stdout.decode('utf-8', 'replace') if done.returncode == 0 else None
+
+
+def java_version(text):
+    """The major version in the output of `java -version`: 21, or 8 for 1.8."""
+    found = re.search(r'version "(\d+)(?:\.(\d+))?', text or '')
+    if not found:
+        return None
+    major = int(found.group(1))
+    return int(found.group(2) or 0) if major == 1 else major
+
+
+def look():
+    """The tools by their id; an id is also the name of a page in ../toolbox."""
+    # Run each one: macOS and Windows have stubs that exist and only fail.
+    docker = 'ready' if output('docker', 'version', '-f', '{{.Server.Version}}') \
+        else 'stopped' if output('docker', '--version') else None
+    return {'java': java_version(output('java', '-version')), 'docker': docker}
+
+
+def page(tool):
+    """Where the install quest of a tool is, when this checkout has it."""
+    path = HERE.parent / 'toolbox' / f'{tool}.md'
+    return f' (how to get it: {path})' if path.is_file() else ''
+
+
+def ways(job, tools, have):
+    """How this computer can run the job, the best way first."""
+    found = []
+    if have['java'] and have['java'] >= tools[job['runner']]['java']:
+        found.append('java')
+    if have['docker'] == 'ready':
+        found.append('docker')
+    return found
+
+
+def show(listing, have):
+    print(f'This computer: {platform.system()} {platform.machine()}, '
+          f'{os.cpu_count()} processor threads')
+    java = have['java']
+    docker = {'ready': 'ready', 'stopped': 'installed, but does not answer: start it'}
+    print(f"  Java:   {java or 'not found'}{'' if java else page('java')}")
+    print(f"  Docker: {docker.get(have['docker'], 'not found')}"
+          f"{'' if have['docker'] == 'ready' else page('docker')}")
+    fits = [(j, w) for j in listing['jobs'] if (w := ways(j, listing['tools'], have))]
+    if not fits:
+        print('\nNo job fits yet. A job needs Java 11 or newer, or a running Docker.\n'
+              f'In the browser you need nothing: {CITY}')
+        return
+    print('\nJobs that fit:')
+    for job, way in fits:
+        print(f"\n  {job['id']}: {job['title']}\n    {job['about']}\n"
+              f"    Takes {job['time']}, downloads {job['download']}, "
+              f"runs with {' or '.join(way)}.\n    Start: {COMMAND} run {job['id']}")
+
+
+def fetch(url, sha256, target):
+    """Download url to target unless it is there; the checksum must fit."""
+    if target.is_file() and digest(target.read_bytes()) == sha256:
+        return
+    try:
+        with urllib.request.urlopen(url, timeout=60) as answer:
+            data = answer.read()
+    except OSError as error:
+        hint = ('\nPython from python.org on macOS: open its folder in Applications and '
+                'start "Install Certificates.command" once.'
+                if 'CERTIFICATE_VERIFY_FAILED' in str(error) else '')
+        raise Stop(f'Download failed: {url}\n{error}{hint}') from error
+    if digest(data) != sha256:
+        raise Stop(f'Wrong checksum, the file is not used: {url}')
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(data)
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def tlc_command(job, tool, way, threads, folder, name):
+    """The command for a TLC job. folder holds the files of the job."""
+    memory, disk = job['limits']['memory_mb'], job['limits']['disk_mb']
+    inside = [f'-Xmx{memory}m', '-XX:+UseParallelGC', '-cp', tool['file'],
+              'tlc2.TLC', '-workers', str(threads)]
+    if way == 'java':
+        # TLC sends statistics when the home folder of the person allows it, so
+        # it gets another home.
+        return ['java', f'-Duser.home={folder}', *inside, '-metadir', 'states',
+                '-config', job['config'], job['spec']]
+    # Windows has no user numbers; Docker there runs in a virtual machine.
+    user = ['-u', f'{os.getuid()}:{os.getgid()}'] if hasattr(os, 'getuid') else []
+    return ['docker', 'run', '--rm', '--name', name, '--network', 'none',
+            '--read-only', '--tmpfs', f'/tmp:size={disk}m,mode=1777',
+            '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges',
+            # The files in /tmp count as memory too.
+            '--pids-limit', '200', '--memory', f'{memory + disk + 512}m',
+            '--cpus', str(threads), *user, '-v', f'{folder}:/job:ro',
+            '-w', '/job', tool['image'], 'java', *inside, '-metadir', '/tmp/states',
+            '-config', job['config'], job['spec']]
+
+
+def tlc_result(code, text):
+    """Verdict and number of states, or Stop when TLC did not finish."""
+    counts = re.findall(r'^\d+ states generated, (\d+) distinct states found, '
+                        r'(\d+) states left on queue', text, re.M)
+    verdict = TLC_VERDICT.get(code)
+    if verdict is None or not counts or (verdict == 'holds' and counts[-1][1] != '0'):
+        raise Stop(f'The check did not finish (exit code {code}). Its last lines:\n'
+                   + '\n'.join(text.splitlines()[-15:]))
+    # A run that stops at an error stops at a different place each time.
+    return {'verdict': verdict,
+            'states': int(counts[-1][0]) if verdict == 'holds' else None}
+
+
+def number(record):
+    """The check number: the same job with the same result has the same one."""
+    same = {key: record[key] for key in ('job', 'commit', 'files', 'tool', 'result')}
+    return digest(json.dumps(same, sort_keys=True).encode())[:16]
+
+
+def run_command(command, folder, minutes, name):
+    """Run it without the person's environment, so no key in it is passed on."""
+    keep = ('PATH', 'HOME', 'JAVA_HOME', 'DOCKER_HOST', 'DOCKER_CONTEXT',
+            'SYSTEMROOT', 'USERPROFILE', 'TEMP', 'TMP')
+    env = {key: os.environ[key] for key in keep if key in os.environ}
+    try:
+        done = subprocess.run(command, cwd=folder, env=env, check=False,
+                              timeout=minutes * 60, stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT)
+    except subprocess.TimeoutExpired as error:
+        raise Stop(f'Stopped after {minutes} minutes, the limit of this job.') from error
+    finally:
+        if command[0] == 'docker':
+            output('docker', 'rm', '-f', name)
+    return done.returncode, done.stdout.decode('utf-8', 'replace')
+
+
+def run(listing, args):
+    job = next((j for j in listing['jobs'] if j['id'] == args.id), None)
+    if job is None:
+        raise Stop(f'No job "{args.id}". Run {COMMAND} to see the list.')
+    tool = listing['tools'][job['runner']]
+    fit = ways(job, listing['tools'], look())
+    way = args.way or (fit[0] if fit else None)
+    if way not in fit:
+        raise Stop(f"This job needs Java {tool['java']} or newer, or Docker."
+                   if way is None else f'{way} is not ready on this computer.')
+    threads = args.threads or max(1, (os.cpu_count() or 2) // 2)
+    if way == 'docker':
+        # Docker on macOS and Windows may have fewer processors than the computer.
+        threads = min(threads, int(output('docker', 'info', '-f', '{{.NCPU}}') or threads))
+    source, limits = job['source'], job['limits']
+    name = f'fu-job-{os.getpid()}'
+
+    with tempfile.TemporaryDirectory(prefix='fu-job-') as folder:
+        command = tlc_command(job, tool, way, threads, folder, name)
+        print(f"{job['title']}\n\n"
+              f"Files:   github.com/{source['repo']} at {source['commit'][:12]}\n"
+              f"Checker: {tool['url']}\n"
+              f"Limits:  {limits['minutes']} minutes, {threads} threads, "
+              f"{limits['memory_mb']} MB for Java\n"
+              f"Command: {shlex.join(command)}\n")
+        if way == 'docker':
+            print('It runs in a container without network and sees only the files of the job.')
+        else:
+            print('It runs as a normal program with your rights, without a container.')
+        print('Ctrl+C stops it. Nothing is sent anywhere.')
+        if not args.yes and input('\nRun it? [y/N] ').strip().lower() not in ('y', 'yes'):
+            print('Not started.')
+            return 0
+
+        # Find out now, not after the work, that this folder cannot be written.
+        target = HERE / 'results' / f"{job['id']}-{time.strftime('%Y%m%d-%H%M%S')}.json"
+        target.parent.mkdir(exist_ok=True)
+        target.touch()
+        target.unlink()
+
+        for file, sha256 in source['files'].items():
+            fetch(f"https://raw.githubusercontent.com/{source['repo']}/"
+                  f"{source['commit']}/{source['folder']}/{file}",
+                  sha256, pathlib.Path(folder, file))
+        cached = HERE / 'cache' / tool['file']
+        fetch(tool['url'], tool['sha256'], cached)
+        shutil.copy(cached, folder)
+        os.chmod(folder, 0o755)
+        if way == 'docker' and output('docker', 'image', 'inspect', tool['image']) is None:
+            print('Downloading the Java image. It takes about 300 MB on disk.', flush=True)
+            if subprocess.run(['docker', 'pull', tool['image']], check=False).returncode:
+                raise Stop('The image did not download.')
+
+        print('Running...', flush=True)
+        start = time.monotonic()
+        code, text = run_command(command, folder, limits['minutes'], name)
+        seconds = round(time.monotonic() - start, 1)
+
+    record = {
+        'format': 'fu-result/1', 'job': job['id'], 'commit': source['commit'],
+        'files': source['files'], 'tool': tool['sha256'],
+        'result': tlc_result(code, text),
+        'machine': {'system': platform.system(), 'arch': platform.machine(),
+                    'with': way, 'threads': threads, 'seconds': seconds},
+    }
+    record['number'] = number(record)
+    target.write_text(json.dumps(record, indent=2) + '\n', encoding='utf-8')
+    return report(record, job['published'], target)
+
+
+def report(record, published, target):
+    result = record['result']
+    if result['verdict'] == 'holds':
+        print(f"The rules hold in all {result['states']:,} states. "
+              f"It took {record['machine']['seconds']} seconds.")
+    else:
+        print('The checker found a broken rule.')
+    print(f"Check number: {record['number']}\nResult: {target}")
+    if result == published:
+        print('This is the same result as ours.')
+        return 0
+    print('This is NOT the result we published. Please run it once more. If it stays '
+          'so, that is a find: tell us, and attach the file.')
+    return 1
+
+
+def read_record(path):
+    try:
+        record = json.loads(pathlib.Path(path).read_text(encoding='utf-8'))
+        if record['format'] != 'fu-result/1':
+            raise Stop(f'{path}: not a result of this command')
+        if number(record) != record['number']:
+            raise Stop(f'{path}: the check number does not fit the content')
+    except (KeyError, TypeError) as error:
+        raise Stop(f'{path}: not a result of this command') from error
+    except (OSError, ValueError) as error:
+        raise Stop(f'{path}: cannot read this result ({error})') from error
+    return record
+
+
+def compare(args):
+    one, two = read_record(args.a), read_record(args.b)
+    if any(one[key] != two[key] for key in ('job', 'commit', 'files', 'tool')):
+        raise Stop('These are results of different jobs or versions.')
+    if one['number'] == two['number']:
+        print(f"Same result, check number {one['number']}.")
+        return 0
+    print(f"Different results:\n  {args.a}: {one['result']}\n  {args.b}: {two['result']}")
+    return 1
+
+
+def positive(text):
+    value = int(text)
+    if value < 1:
+        raise argparse.ArgumentTypeError('must be 1 or more')
+    return value
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(
+        prog='./job', description=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter)
+    commands = parser.add_subparsers(dest='command')
+    start = commands.add_parser('run', help='run a job')
+    start.add_argument('id')
+    start.add_argument('--with', dest='way', choices=('java', 'docker'))
+    start.add_argument('--threads', type=positive)
+    start.add_argument('--yes', action='store_true')
+    pair = commands.add_parser('compare', help='compare two results')
+    pair.add_argument('a')
+    pair.add_argument('b')
+    args = parser.parse_args(argv)
+    listing = json.loads((HERE / 'jobs.json').read_text(encoding='utf-8'))
+    # A closed terminal or a kill must stop the job too, not only Ctrl+C.
+    for name in ('SIGTERM', 'SIGHUP'):
+        if hasattr(signal, name):
+            signal.signal(getattr(signal, name), signal.default_int_handler)
+    try:
+        if args.command == 'run':
+            return run(listing, args)
+        if args.command == 'compare':
+            return compare(args)
+        show(listing, look())
+        return 0
+    except Stop as stop:
+        print(stop, file=sys.stderr)
+        return 2
+    except OSError as error:
+        print(f'Cannot use a file or a folder: {error}', file=sys.stderr)
+        return 2
+    except (KeyboardInterrupt, EOFError):
+        print('\nStopped.', file=sys.stderr)
+        return 2
+
+
+if __name__ == '__main__':
+    sys.exit(main())

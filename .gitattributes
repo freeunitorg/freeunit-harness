@@ -1,0 +1,2 @@
+# These files run or are read inside a Linux container, also from a Windows checkout.
+quests/** text eol=lf

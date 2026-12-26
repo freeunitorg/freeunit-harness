@@ -42,6 +42,8 @@ records a claim. Permission comes from the maintainer, outside the log.
 | `ttl_min` | int | minutes after which an unanswered request is void |
 | `verdict` | string | `CLAIM`, `NO CLAIM`, `NOISY`, `INVALID`, `BUSY`, `no-blocker`, `blocker`, `failed` |
 
+`tools/checked` ([checked.md](checked.md)) and `tools/post` ([post.md](post.md)) describe their own `x-fu-` keys.
+
 Open namespace: `x-<agent>-<name>`, for example `x-pi-model`. An agent invents keys there
 freely. A key outside both sets is still valid JSON and is ignored; it is a hint that the
 reserved table needs a row.
@@ -70,6 +72,8 @@ Claude session that starts asks on the bus first and waits for the ack.
 - A request can never ask for permission. "May I delete X" has no valid answer on the bus.
 - A `claim` line duplicates nothing: the claim file under `CLAIM_DIR` is the lock; the line
   is the announcement so a human sees it in one place.
+  The one exception is a `claim` with `re`, written by `tools/signals next`: it takes that line of the bus for `ttl_min`
+  minutes, and the log itself is the lock ([signals.md](signals.md)).
 - A `finding` line carries `path` to a file under `run/agent-findings/`; the line is at most
   the finding's title.
 
@@ -91,6 +95,8 @@ one.
     tools/inbox tail [N]                 # last N lines, default 20
     tools/inbox since <id>               # lines after that id
     tools/inbox since 2026-10-07T02:00:00Z   # lines at or after that time
+
+    tools/inbox take < lines             # lines of another machine, only signed ones; see signals.md
 
 `send` validates the kind, the one-line rule, the 500-character cap and that the tail
 parses. It leaves the free text alone. `INBOX_LOG` points it at another file, which is how

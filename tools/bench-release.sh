@@ -156,6 +156,9 @@
 #   -- a −8.7% figure with exactly that problem nearly went into a release
 #   report before the interval was checked.
 set -u
+case ${1:-} in
+    -h|--help) sed -n '2,/^set -u$/p' "$0" | sed 's/^# \{0,1\}//; $d'; exit 0 ;;
+esac
 
 # Force a numeric-safe locale. On a box with e.g. LC_NUMERIC=ru_RU.UTF-8, awk's
 # printf writes "108,70" instead of "108.70" -- a comma-decimal TSV that still
