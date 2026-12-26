@@ -101,10 +101,10 @@ if [ "${LOCKS:-0}" = 1 ]; then
             [ -e "$OUT/STOP" ] && { printf '%s\n' "STOP file: stopping before locks $v $w n=$n run $r"; break 4; }
             SD=$OUT/shim/$v-$w-$n-$r; rm -rf "$SD"; mkdir -p "$SD"; chmod 1777 "$SD"
             PRELOAD=$SHIM MUTEXSHIM_OUT=$SD start_unit "$v" "$w" "$n"
-            oha_run "$WARM" "$load" "$(url_for "$w")"
+            oha_run "$WARM" "$load" "$(url_for "$w")" "" "$w"
             # 2.5 s idle: the dumper writes once a second, so the files hold the warm-up
             sleep 2.5; snap "$SD/a"
-            oha_run "$LDUR" "$load" "$(url_for "$w")" "$SD/oha.json"
+            oha_run "$LDUR" "$load" "$(url_for "$w")" "$SD/oha.json" "$w"
             sleep 2.5; snap "$SD/b"
             stop_unit
             if res=$(read_oha "$SD/oha.json"); then
@@ -149,9 +149,9 @@ for w in $WORKLOADS; do
         k=$((k + 1))
         [ -e "$OUT/STOP" ] && { printf '%s\n' "STOP file: stopping before $v $w n=$n run $r"; break 4; }
         start_unit "$v" "$w" "$n"
-        oha_run "$WARM" "$load" "$(url_for "$w")"
+        oha_run "$WARM" "$load" "$(url_for "$w")" "" "$w"
         t=$(cpu_ticks "$srv"); sb=${t% *} st=${t#* }; t=$(cpu_ticks "$load"); lb=${t% *} lt=${t#* }
-        oha_run "$DUR" "$load" "$(url_for "$w")" "$R/oha.json"
+        oha_run "$DUR" "$load" "$(url_for "$w")" "$R/oha.json" "$w"
         t=$(cpu_ticks "$srv"); sb2=${t% *} st2=${t#* }; t=$(cpu_ticks "$load"); lb2=${t% *} lt2=${t#* }
         if res=$(read_oha "$R/oha.json"); then
             # shellcheck disable=SC2086  # five numbers
