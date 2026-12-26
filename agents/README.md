@@ -25,6 +25,32 @@ nothing here restates them.
 | [`remote-builder`](remote-builder.md) | a build, a codegen, or a test run that must happen off this laptop | the artifact, its provenance, and a fidelity check |
 | [`packaging-archaeologist`](packaging-archaeologist.md) | "which distros can build this, and until when" | a table where every cell cites a fetched source |
 
+## Model and effort in Claude Code
+
+Each role file sets `model` and `effort` in its `claude:` block, so a role runs at
+the same level whatever the main session uses. After an edit run `make agents`.
+
+| Role | Model | Effort |
+|---|---|---|
+| `ci-watcher`, `perf-runner` | haiku | medium |
+| `remote-builder`, `packaging-archaeologist` | sonnet | medium |
+| `independent-verifier` | sonnet | high |
+| `adversarial-reviewer` | opus | high |
+| `release-orchestrator` | opus | medium |
+
+These values are a starting estimate, not a measurement of the roles. The
+closest data is one run per level of Sonnet 5.6 on a review (2026-12-22): `high`
+found an effect of the change that `medium` missed.
+
+- A model or an effort given in the Agent call wins over the file. The Fable gate in
+  [`../docs/review-pipeline.md`](../docs/review-pipeline.md) names Fable in the call.
+- Keep `CLAUDE_CODE_EFFORT_LEVEL` unset: it overrides the effort of every agent.
+- An agent with no `effort` on another model than the main session does not take
+  the session's level.
+
+Source: https://code.claude.com/docs/en/sub-agents, section "Choose an effort
+level", read 2026-12-23.
+
 ## Rules that go in every brief
 
 Seven sentences, verbatim, at the top of any brief. Each one is here because

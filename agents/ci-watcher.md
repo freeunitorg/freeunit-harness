@@ -3,6 +3,8 @@ name: ci-watcher
 description: >-
   Waits for every CI run of one FreeUnit pipeline to finish and reports the terminal state. Use when a merge, a tag or a hand-off is gated on CI and the orchestrator has other work meanwhile.
 claude:
+  model: haiku
+  effort: medium
   tools: Bash, Read
 opencode:
   mode: subagent
