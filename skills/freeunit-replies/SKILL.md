@@ -75,7 +75,7 @@ named in the pull request, not in the commit. `Co-Authored-By` is for an agent w
 
 | Agent | Line |
 |---|---|
-| Muse | `Reviewed-by: Muse Spark 1.3` |
+| Muse | `Reviewed-by: Muse Spark 1.3`, then `Harness: Muse` and `Tools: <tools used>` |
 | Grok, the app | `Reviewed-by: Grok 4.7`; `Grok Bot` is another agent |
 | Dot | `Reviewed-by: Dot`, it has not named its model |
 | agy | the model that ran, for example `Reviewed-by: Gemini 4 Helium medium (agy 1.5.32)` |
