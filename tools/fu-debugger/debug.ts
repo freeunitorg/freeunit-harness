@@ -63,7 +63,7 @@ function copy(name: string): string {
 // build and check run code that the model may have written, so they get no network, no home and no environment.
 function box(tree: string, command: string, log: string): number {
   mkdirSync(join(tree, '.home'), { recursive: true });
-  const r = spawnSync('bwrap', ['--ro-bind', '/', '/', '--tmpfs', homedir(), '--tmpfs', '/tmp', '--bind', tree, tree,
+  const r = spawnSync('bwrap', ['--ro-bind', '/', '/', '--tmpfs', homedir(), '--tmpfs', '/tmp', '--tmpfs', '/run', '--bind', tree, tree,
     '--dev', '/dev', '--proc', '/proc', '--unshare-pid', '--unshare-net', '--die-with-parent', '--chdir', tree,
     '--clearenv', '--setenv', 'PATH', process.env.PATH!, '--setenv', 'HOME', join(tree, '.home'), '--setenv', 'LANG', 'C.UTF-8',
     'sh', '-c', command], { encoding: 'utf8', maxBuffer: 64e6, timeout: 30 * 60_000, killSignal: 'SIGKILL' });
@@ -123,8 +123,14 @@ const DOOR = `http://127.0.0.1:${(door.address() as { port: number }).port}`;
 const CONFIG = join(STATE, 'claude');
 mkdirSync(CONFIG, { recursive: true, mode: 0o700 });
 const HERE = import.meta.dirname;
-const jail = ['--ro-bind', '/', '/', '--tmpfs', homedir(), '--tmpfs', '/tmp', '--tmpfs', '/var/tmp', '--tmpfs', STATE,
-  '--ro-bind', HERE, HERE, '--bind', work, work, '--bind', CONFIG, CONFIG, '--dev', '/dev', '--proc', '/proc',
+// The model must not read the answer: the source repository with its history, the cases, the judge command.  Sockets of
+// the machine's daemons live in /run; a unix socket needs no network, so /run stays out too.
+const CASES = join(HERE, 'cases'), CASE = realpathSync(positionals[0]);
+const answers = [...new Set([repo, resolve(repo, execFileSync('git', ['-C', repo, 'rev-parse', '--git-common-dir'], { encoding: 'utf8' }).trim())]
+  .map((p) => realpathSync(p)))];
+const jail = ['--ro-bind', '/', '/', '--tmpfs', homedir(), '--tmpfs', '/tmp', '--tmpfs', '/var/tmp', '--tmpfs', '/run',
+  ...answers.flatMap((p) => ['--tmpfs', p]), '--tmpfs', STATE, '--ro-bind', HERE, HERE, '--tmpfs', CASES,
+  '--ro-bind', '/dev/null', CASE, '--bind', work, work, '--bind', CONFIG, CONFIG, '--dev', '/dev', '--proc', '/proc',
   '--unshare-pid', '--die-with-parent', '--chdir', work];
 if (!opt['one-box'] && spawnSync('bwrap', [...jail, 'bwrap', '--ro-bind', '/', '/', '--unshare-user', '--unshare-net', 'true']).status !== 0)
   stop(2, 'this machine refuses a sandbox inside a sandbox; --one-box keeps only the SDK sandbox, less protection');
@@ -166,7 +172,7 @@ try {
     sandbox: { enabled: true, failIfUnavailable: true, enableWeakerNestedSandbox: !opt['one-box'], autoAllowBashIfSandboxed: true, allowUnsandboxedCommands: false,
       network: { allowedDomains: [], allowLocalBinding: true, allowAllUnixSockets: true },
       // With one box the temporary files of the machine must be named here; with two they are not in the box at all.
-      filesystem: { denyRead: [homedir(), STATE, ...(opt['one-box'] ? ['/tmp', '/var/tmp'] : [])], allowRead: [work], allowWrite: [work] },
+      filesystem: { denyRead: [homedir(), STATE, ...(opt['one-box'] ? ['/tmp', '/var/tmp', '/run', CASES, CASE, ...answers] : [])], allowRead: [work], allowWrite: [work] },
       credentials: { envVars: [{ name: 'ANTHROPIC_API_KEY', mode: 'deny' }] } },
     env: { ...outer, ANTHROPIC_API_KEY: TOKEN, ANTHROPIC_BASE_URL: DOOR, NO_PROXY: '127.0.0.1', no_proxy: '127.0.0.1', CLAUDE_CONFIG_DIR: CONFIG, CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
       CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', CLAUDE_CODE_PROMPT_CACHE_TTL: opt.ttl! },
@@ -190,8 +196,8 @@ if (patch) {
   const clean = copy('verify');
   writeFileSync(join(run, 'verify.patch'), patch);
   git(clean, 'apply', '--whitespace=nowarn', join(run, 'verify.patch'));
-  if (spec.judge && box(clean, spec.judge, 'judge.log') !== 0) stop(2, `the judge command fails, see ${run}/judge.log`);
-  if (spec.build && box(clean, spec.build, 'build-after.log') !== 0) verdict = 'not fixed: the patched tree does not build';
+  if (spec.judge && box(clean, spec.judge, 'judge.log') !== 0) verdict = 'error: the judge command fails, see judge.log';
+  else if (spec.build && box(clean, spec.build, 'build-after.log') !== 0) verdict = 'not fixed: the patched tree does not build';
   else verdict = box(clean, spec.check, 'check-after.log') === 0 ? 'fixed' : 'not fixed: the check still fails';
   rmSync(clean, { recursive: true, force: true }); rmSync(`${clean}.git`, { recursive: true, force: true });
 }
@@ -207,4 +213,4 @@ const report = {
 };
 writeFileSync(join(run, 'report.json'), JSON.stringify(report, null, 1));
 console.log(JSON.stringify(report, null, 1));
-process.exitCode = verdict === 'fixed' ? 0 : 1;
+process.exitCode = verdict === 'fixed' ? 0 : verdict.startsWith('error:') ? 2 : 1;
