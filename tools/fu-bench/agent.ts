@@ -10,7 +10,7 @@
 // Environment: ANTHROPIC_API_KEY, MAX_USD (0.10, for the whole command), SOAK_MINUTES (120; 0: no soak),
 // RECORD (folder for fu-bench/1 records), ROLES (as --roles), REPO (a git directory, for `change`),
 // BENCH_TOOL (release-bench.py), RETRY_SECONDS (600) and RETRIES (3) for a busy host, SERVER_CPU and LOAD_CPU
-// (two physical cores; release-bench takes 0 and 1).
+// (two physical cores; release-bench takes 0 and 1), BUSY_PERCENT (10: a host busier than that is not measured).
 import { execFileSync, spawn } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -113,7 +113,7 @@ async function measure(kind: 'BENCH' | 'SOAK', args: string[]): Promise<Result> 
   }
 }
 
-const common = () => Object.entries({ '--roles': env.ROLES, '--record': env.RECORD, '--server-cpu': env.SERVER_CPU, '--load-cpu': env.LOAD_CPU })
+const common = () => Object.entries({ '--roles': env.ROLES, '--record': env.RECORD, '--server-cpu': env.SERVER_CPU, '--load-cpu': env.LOAD_CPU, '--busy': env.BUSY_PERCENT })
   .flatMap(([option, value]) => (value ? [option, value] : []));
 const EXIT: Record<string, number> = { NO: 1, ERROR: 2, BUSY: 75, UNKNOWN: 3, YES: 0 }; // the first that occurs is the exit code
 
