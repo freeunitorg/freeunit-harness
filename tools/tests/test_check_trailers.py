@@ -266,6 +266,18 @@ class TrailerTest(unittest.TestCase):
             ["line 3: unknown model 'Gemini 4 Carbon xhigh'; add it to tools/reviewers.txt"],
         )
 
+    def test_quoted_signature_and_subject_are_not_trailers(self):
+        # 8aa7072: the body quotes the signature line at the start of a paragraph.
+        msg = ("tools: sign Muse in one line\n\n"
+               "Reviewed-by: Muse Spark 1.3 (Muse), like agy and dsh sign\n"
+               "model (harness).\n\n"
+               "Reviewed-by: Codex\n")
+        self.assertEqual(self.problems(msg), [])
+        # The last paragraph is checked even with prose in it, and so is the
+        # first line of a comment.
+        self.assertIn("unknown model", self.problems("x\n\nReviewed-by: Llama 9\nThanks.\n")[0])
+        self.assertIn("unknown model", self.comment("Reviewed-by: Llama 9\n")[0])
+
     def test_every_list_entry_is_self_consistent(self):
         for key, (name, addr) in CANON.items():
             line = "Reviewed-by: %s%s\n" % (name, " " + ADDR if addr else "")
