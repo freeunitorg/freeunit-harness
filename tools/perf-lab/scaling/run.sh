@@ -70,6 +70,7 @@ q() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }   # quote for
 # shellcheck disable=SC2016  # the remote shell expands it
 OTHER_CLAIMS='drop_dead_lock() {  # a lock of a dead shell job; bench_slot.py takes over its own (job=)
     [ -d "$1" ] && [ -f "$1/holder" ] || return 0
+    [ -O "$1" ] || return 0   # only our own lock: its holder names a container to remove
     [ -e "$1.guard" ] || (umask 0; : > "$1.guard") 2>/dev/null
     [ -r "$1.guard" ] || return 0
     (

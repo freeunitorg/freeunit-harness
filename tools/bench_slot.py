@@ -126,6 +126,8 @@ def mounted(path):
 
 def has_checkout(path):
     """True when path or a directory below it is, or may be, a git checkout. Links are not followed."""
+    if os.path.islink(path) or not os.path.isdir(path):
+        return False
     unread = []
     return any(".git" in dirs or ".git" in files
                for _, dirs, files in os.walk(path, onerror=unread.append)) or bool(unread)
@@ -304,7 +306,10 @@ def try_lock(owner, job_dir, claims, job):
             if h.get("job"):
                 remove_containers(h["job"])
             if h.get("container") and shutil.which("docker"):
-                sp.run(["docker", "rm", "-f", h["container"]], stdout=sp.DEVNULL, stderr=sp.DEVNULL, timeout=120)
+                try:
+                    sp.run(["docker", "rm", "-f", h["container"]], stdout=sp.DEVNULL, stderr=sp.DEVNULL, timeout=120)
+                except sp.TimeoutExpired:
+                    say("docker did not remove the container " + h["container"] + "; look at it")
             dirs = [d for d in h.get("dir", "").split(":") if os.path.isabs(d)]
             if dirs:
                 n = stop(lambda: set().union(*map(users_of, dirs)))
@@ -578,6 +583,8 @@ def cmd_run(a):
     if not a.command:
         raise Refused("run needs a command after --")
     root = Root(a.root)
+    if ":" in root.dir:
+        raise Refused("a ':' in the root path would split it in the lock file: " + root.dir)
     job = time.strftime("%Y%m%dT%H%M%S-") + str(os.getpid())
     place = f"{root.dir}/jobs/{job}"
     work = root.dir + "/work"
@@ -626,6 +633,8 @@ def cmd_run(a):
             say(str(e))
             code = 127
         finally:
+            for s in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+                signal.signal(s, signal.SIG_IGN)   # no signal may cut the clean-up and free the lock
             over.set()
             n = stop(lambda: descendants(os.getpid()) | users_of(work))
             if n:

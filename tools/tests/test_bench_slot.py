@@ -187,6 +187,27 @@ class BenchSlot(unittest.TestCase):
         r = self.run_job("sleep 30", "--time", "0.01")
         self.assertEqual(r.returncode, 76, r.stdout)
 
+    def test_a_cache_entry_that_is_a_file_is_deleted(self):
+        self.rules({"path": "cache/*", "kind": "cache"})
+        os.makedirs(self.root + "/cache")
+        with open(self.root + "/cache/a.tar", "wb") as f:
+            f.write(os.urandom(45 << 20))
+        r = sp.run(self.argv("run", "--owner", "test", "--need", "15M", "--wait", "0", "--", "true"),
+                   env=self.env, stdout=sp.PIPE, stderr=sp.STDOUT, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertFalse(os.path.exists(self.root + "/cache/a.tar"))
+
+    def test_one_signal_during_the_clean_up_keeps_the_lock_until_it_is_done(self):
+        # The command ends and leaves a process that ignores TERM: stop() waits for it.
+        p = self.start("(trap '' TERM; exec sleep 30) & echo $! >pid; mv pid ..")
+        self.until(lambda: os.path.exists(self.root + "/pid"))
+        time.sleep(1)
+        p.terminate()
+        self.assertEqual(p.wait(timeout=30), 0)
+        with open(self.root + "/pid") as f:
+            self.assertTrue(self.gone(int(f.read())))
+        self.assertEqual(self.works(), [])
+
     def test_oldest_cache_goes_first_and_only_as_needed(self):
         self.rules({"path": "trees/*", "kind": "cache"})
         old, new = self.put("trees/old", 20, 9), self.put("trees/new", 20, 1)
