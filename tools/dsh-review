@@ -8,13 +8,29 @@ worktree of the head instead: slower and dearer, for a large or risky change.
 On the one change measured (freeunit#1278, one run each) the pack cost $0.08 and
 the worktree $0.18, with one shared find and one own find each.
 
-dsh runs headless, PTC mode, read-only, deepseek-flash at effort max, inside
-bubblewrap: it sees the system, its job folder and its login, not the home
-folder. The run is stopped when the estimated price reaches --cap. This is not
-a limit on money: the estimate is the token counts that dsh reports for finished
-steps at the prices written here, so the last step can pass --cap and the bill
-can differ. A step without readable counts stops the run, and a run that
-reports no step at all does not exit 0.
+Who runs the model (--host):
+siliconflow  the default for a pack: the same open weights (DeepSeek V4.1 Flash
+             1214) at half the price and without double price hours, through
+             OpenRouter. Needs OPENROUTER_API_KEY. The host is fixed and the
+             price is the billed one: see openrouter_pin.py.
+deepseek     the default for --full: DeepSeek's own API with the login of dsh.
+             Use it for the core and for a release.
+On five commits with 7 known defects, one run each, both found 4 and one in part
+(the DeepSeek runs were older ones, most with the whole repository).
+
+--continue DIR reviews a new head in the session of an earlier run: it remembers
+its findings, and a repeat cost $0.015 to $0.03 where a first read cost $0.15.
+The diff is then from the head of that run to the new one. At most 5 repeats:
+the old talk is read again at each step, and it holds on to its first verdict.
+After that, or when the change is a new one, start without --continue.
+With the same HEAD, --continue asks a stopped run for its report, for a cent or two.
+
+dsh runs headless, PTC mode, read-only, at effort max, inside bubblewrap: it
+sees the system, its job folder and its login, not the home folder. The run is
+stopped when the price reaches --cap. This is not a limit on money: the last
+step can pass it, and for deepseek the price is an estimate, the token counts of
+the finished steps at the prices written here. A step without readable counts
+stops the run, and a run that reports no step at all does not exit 0.
 The model and effort of each request are read from dsh's session files (needs
 the zstd program) into result.json: another model or effort does not exit 0,
 and null means that they could not be read.
@@ -33,6 +49,8 @@ The base without --base is the merge base with origin/master, or the one with
 
 Files in --out (default run/dsh-review/<head>-<pack|full> of the harness):
 report.md, result.json, events.jsonl, prompt.txt, job/.
+result.json has the host, the heads and the number of the repeat; dsh-home/ is
+the session that --continue needs.
 Exit: 0 the review is complete, 1 stopped or unfinished, 2 not started.
 """
 import argparse
@@ -57,20 +75,39 @@ TOOLS = pathlib.Path(__file__).resolve().parent
 PRICE = (0.15, 0.6, 0.003)
 # Raise it when the way of reviewing changes on purpose.
 VERSION = "1"
-# What PATCH asks for, and what the session files must show.
-MODEL, EFFORT = "deepseek-flash", "max"
-PATCH = """- id: tool-registry-native
+MAX_ROUNDS = 5
+# What the settings ask for, and what the session files must show.
+EFFORT = "max"
+MODELS = {"deepseek": "deepseek-flash",
+          "siliconflow": "deepseek/deepseek-v4.1-flash-1214"}
+TAGS = {"siliconflow": "siliconflow/fp8"}      # the host's name at OpenRouter
+PTC = """- id: tool-registry-native
   disabled: true
 - id: tool-registry-ptc
   disabled: false
-- id: credentials
+"""
+PATCHES = {"deepseek": PTC + """- id: credentials
   disabled: false
 - id: agent-default-model
   config:
     provider: deepseek-official
     model: deepseek-flash
     reasoningEffort: max
-"""
+""", "siliconflow": PTC + """- id: llm-pi-ai
+  config:
+    providers:
+      openrouter:
+        apiKeyEnv: OPENROUTER_API_KEY
+        baseURL: @URL@
+        reasoning: max
+        models:
+          - id: deepseek/deepseek-v4.1-flash-1214
+- id: agent-default-model
+  config:
+    provider: openrouter
+    model: deepseek/deepseek-v4.1-flash-1214
+    reasoningEffort: max
+"""}
 RULES = """# Rules for this review
 You review one change of FreeUnit, a C application server. You cannot edit files. Do not use the network. Read the whole functions around the diff and their callers. Report only defects that you can explain with a concrete input or event and the code path. Drop style remarks. For each candidate, first try to refute it yourself. Compare with the parent commit. Each shell command at most 60 s.
 Batch independent reads into one run_code program; do not reprint text; ranges for files over 400 lines; read-only, use pipes. There is a hard cost limit.
@@ -82,13 +119,19 @@ FULL = """This is a git worktree of the head of the change. The parent is {base}
 TASK = """# Task
 Review the change from {base} to {head}. Treat every claim of the commit message and of the new comments as something to disprove.
 """
+REPEAT = """# Task
+The author answers your review with a new head, {head}. The files here are new: pack.txt has the diff from the head you read, {base}, to this one, after/ is the new head and before/ is the head you read. Say for each of your findings whether it is closed, and show the line that closes it. Then review the new diff as you did the first one, and look again at what your first verdict took for granted.
+"""
+FINISH = """# Task
+Your run was stopped before the report. Use no more tools. Write the report now from what you have read.
+"""
 ANSWER = """
 For each finding: blocker/important/minor, file and line, quote, why real, new with this change or older, fix; mark facts from memory. Security effects and triggers go in a part headed PRIVATE. Say what you did not read. Start with `Blockers: N, Important: N, Minor: N`.
 """
 
 
-def review_version(number, task):
-    parts = (RULES, PACK, FULL, TASK, ANSWER, PATCH,
+def review_version(number, task, host):
+    parts = (RULES, PACK, FULL, TASK, REPEAT, FINISH, ANSWER, PATCHES[host],
              (TOOLS / "review-pack.py").read_text())
     text = f"v{number} ({hashlib.sha256(chr(0).join(parts).encode()).hexdigest()[:8]})"
     return text + ", own task" if task else text
@@ -136,7 +179,7 @@ def sources(repo, rev, where, top="src"):
         tar.extractall(where, filter="data")
 
 
-def prepare(repo, out, head, base, release, full, task):
+def prepare(repo, out, head, base, release, full, task, again=None):
     job = out / "job"
     note = ""
     if full:
@@ -167,27 +210,33 @@ def prepare(repo, out, head, base, release, full, task):
     if task:
         text = pathlib.Path(task).read_text()
     else:
-        text = TASK.format(base=base, head=head)
+        text = (again or TASK).format(base=base, head=head)
     (out / "prompt.txt").write_text(RULES + intro + "\n" + text.rstrip()
                                     + "\n" + ANSWER)
     return job
 
 
-def boxed(out, job, repo, full):
-    """The dsh command in bubblewrap."""
+def boxed(out, job, repo, full, url=None, old=None):
+    """The dsh command in bubblewrap. `url`: the forwarder to one OpenRouter host;
+    `old`: (dsh home, session id) of the run to continue."""
     tools = {name: shutil.which(name) for name in ("bwrap", "dsh", "node")}
     for name, path in tools.items():
         if not path:
             stop(f"there is no {name}")
     home = pathlib.Path.home()
     login = home / ".dsh/.credentials.yaml"
-    if not login.exists():
+    if not (url or login.exists()):
         stop(f"there is no {login}: sign in with dsh first")
     dsh_home = out / "dsh-home"          # not ~/.dsh: old sessions stay out
-    dsh_home.mkdir(mode=0o700)
-    (dsh_home / login.name).touch(mode=0o600)
+    if old:
+        shutil.copytree(old[0], dsh_home, symlinks=True)
+    else:
+        dsh_home.mkdir(mode=0o700)
+    if not url:
+        (dsh_home / login.name).touch(mode=0o600)
     patch = out / "patch.yml"
-    patch.write_text(PATCH)
+    patch.write_text(PATCHES["siliconflow"].replace("@URL@", url) if url
+                     else PATCHES["deepseek"])
 
     box = ["bwrap", "--ro-bind", "/usr", "/usr", "--ro-bind", "/etc", "/etc",
            "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib",
@@ -199,13 +248,16 @@ def boxed(out, job, repo, full):
     for name in ("dsh", "node"):
         tool = pathlib.Path(tools[name])
         if not str(tool).startswith("/usr/"):
-            seen |= {p for p in (tool.parent, tool.parent.parent / "lib/node_modules")
-                     if p.exists()}
+            # npm install, or npm install -g
+            seen |= ({tool.parent.parent} if tool.parent.name == ".bin" else
+                     {p for p in (tool.parent, tool.parent.parent / "lib/node_modules")
+                      if p.exists()})
     for part in sorted(seen):
         box += ["--ro-bind", str(part), str(part)]
     box += ["--bind", str(dsh_home), str(dsh_home),
-            "--bind", str(login), str(dsh_home / login.name),
             "--ro-bind", str(patch), "/tmp/patch.yml"]
+    if not url:
+        box += ["--bind", str(login), str(dsh_home / login.name)]
     if full:
         # A worktree needs the repository it belongs to, at the same path.
         common = pathlib.Path(git(repo, "rev-parse", "--path-format=absolute",
@@ -220,9 +272,33 @@ def boxed(out, job, repo, full):
             "--new-session", "--clearenv",
             "--setenv", "PATH", path, "--setenv", "HOME", str(home),
             "--setenv", "LANG", "C.UTF-8", "--setenv", "DSH_HOME", str(dsh_home)]
+    if url:
+        # dsh wants a key; the forwarder has the real one.
+        box += ["--setenv", "OPENROUTER_API_KEY", "none"]
     return box + ["dsh", "headless", "--patch", "/tmp/patch.yml",
                   "--permission-mode", "read-only", "--approval-policy", "never",
-                  "--json", "-"]
+                  "--json"] + (["--session-id", old[1]] if old else []) + ["-"]
+
+
+def earlier(folder):
+    """(result, dsh home, session id) of the run to continue."""
+    try:
+        result = json.loads((folder / "result.json").read_text())
+        rounds = result["round"] + (result["end"] == "completed")
+        result["head"], MODELS[result["host"]]
+        ids = {json.loads(line)["sessionId"]
+               for line in (folder / "events.jsonl").read_text().splitlines()
+               if '"type":"session"' in line.replace(" ", "")}
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        stop(f"cannot continue {folder}: {type(e).__name__} {e}")
+    if len(ids) != 1 or not (folder / "dsh-home").is_dir():
+        stop(f"cannot continue {folder}: it has no session")
+    if result["mode"] != "pack":
+        stop("only a pack review can be continued")
+    if rounds > MAX_ROUNDS:
+        stop(f"{folder} is repeat {MAX_ROUNDS}: start a new session, "
+             "without --continue")
+    return result, folder / "dsh-home", ids.pop()
 
 
 def default_base(repo, head, release):
@@ -254,14 +330,14 @@ def asked(dsh_home):
     return sorted(found) or None
 
 
-def review(command, out, cap, limit, version, mode):
+def review(command, out, cap, limit, about, pin=None):
     spent, steps, tokens, final, why = 0.0, 0, {}, None, None
     began = time.time()
+    model = MODELS[about["host"]]
     with open(out / "events.jsonl", "w") as log, \
             open(out / "stderr.txt", "w") as err:
         # The first line is ours, not dsh's: what was asked for.
-        log.write(json.dumps({"type": "dsh-review", "version": version,
-                              "mode": mode, "model": MODEL,
+        log.write(json.dumps({"type": "dsh-review", **about, "model": model,
                               "effort": EFFORT}) + "\n")
         proc = subprocess.Popen(command, stdin=subprocess.PIPE,
                                 stdout=subprocess.PIPE, stderr=err, text=True)
@@ -283,13 +359,15 @@ def review(command, out, cap, limit, version, mode):
                 if event.get("type") == "final":
                     final = event
                 if event.get("phase") == "step_end":
-                    if not counted(event.get("usage")):
+                    if (not counted(event.get("usage"))
+                            or pin and pin.unknown):
                         why = why or "bad usage"
                         proc.kill()
                         break
                     steps += 1
                     now = datetime.datetime.now(datetime.timezone.utc)
-                    spent += usd(event["usage"], now)
+                    spent = (pin.cost if pin
+                             else spent + usd(event["usage"], now))
                     for key, value in event["usage"].items():
                         if isinstance(value, int):
                             tokens[key] = tokens.get(key, 0) + value
@@ -309,15 +387,18 @@ def review(command, out, cap, limit, version, mode):
     elif not steps:
         end = "bad usage"              # no step was counted: --cap saw nothing
     models = asked(out / "dsh-home")
-    if end == "completed" and models and models != [(MODEL, EFFORT)]:
+    if end == "completed" and models and models != [(model, EFFORT)]:
         end = "wrong model"
     report = (final or {}).get("text", "")
     if report and end != "wrong model":
-        report = (f"Review: dsh-review {version}, {mode}, "
-                  f"{MODEL} {EFFORT}\n\n{report}")
+        repeat = f", repeat {about['round']}" if about["round"] else ""
+        report = (f"Review: dsh-review {about['version']}, {about['mode']}, "
+                  f"deepseek-flash {EFFORT}, {about['host']}{repeat}\n\n{report}")
     (out / "report.md").write_text(report)
-    result = {"version": version, "mode": mode,
-              "usd": round(spent, 4), "cap": cap, "steps": steps,
+    if pin:
+        spent = pin.cost               # a request that was cut off counts too
+        about = {**about, "providers": sorted(pin.providers)}
+    result = {**about, "usd": round(spent, 4), "cap": cap, "steps": steps,
               "seconds": round(time.time() - began), "tokens": tokens,
               "model": models, "end": end}
     (out / "result.json").write_text(json.dumps(result) + "\n")
@@ -338,6 +419,12 @@ def main():
                    "for example a list of claims to disprove")
     p.add_argument("--full", action="store_true",
                    help="a git worktree in place of the pack")
+    p.add_argument("--host", choices=sorted(MODELS),
+                   help="who runs the model (default siliconflow, "
+                   "--full deepseek)")
+    p.add_argument("--continue", dest="old", metavar="DIR",
+                   help="the --out of an earlier run: review HEAD in its "
+                   f"session, at most {MAX_ROUNDS} times")
     p.add_argument("--cap", type=float,
                    help="stop at this estimated price, USD "
                    "(default 0.30, --full 0.45)")
@@ -354,9 +441,17 @@ def main():
     if not cap > 0:
         stop("--cap must be above 0")
     limit = 2700 if args.full else 1500
+    old = earlier(pathlib.Path(args.old).resolve()) if args.old else None
+    if old and (args.full or args.host not in (None, old[0]["host"])):
+        stop("--continue keeps the pack and the host of the earlier run")
+    host = (old[0]["host"] if old
+            else args.host or ("deepseek" if args.full else "siliconflow"))
+    key = os.environ.get("OPENROUTER_API_KEY")
+    if host in TAGS and not (key or args.dry):
+        stop(f"{host} needs OPENROUTER_API_KEY (or use --host deepseek)")
     now = datetime.datetime.now(datetime.timezone.utc)
     later = now + datetime.timedelta(seconds=limit)
-    if not (args.dry or args.peak) and (double_price(now) or double_price(later)):
+    if host == "deepseek" and not (args.dry or args.peak) and (double_price(now) or double_price(later)):
         stop("double price hours now or before the run can end: "
              "wait, or add --peak")
 
@@ -367,6 +462,20 @@ def main():
                if args.release else None)
     base = (git(repo, "rev-parse", "--verify", commit(args.base)) if args.base
             else default_base(repo, head, release))
+    again = REPEAT if old else None
+    if old:
+        # The earlier head can be a commit that was amended since.
+        first = git(repo, "rev-parse", "--verify", commit(old[0]["head"]))
+        if not args.base:
+            if default_base(repo, first, release) != base:
+                stop("the new head has another base than the earlier one, so "
+                     "the diff between them has other changes too: start "
+                     "without --continue, or name --base")
+            base = first
+        if first == head:
+            if old[0]["end"] == "completed":
+                stop("this head is already reviewed")
+            again, base = FINISH, old[0]["base"]
     count = git(repo, "rev-list", "--count", f"{base}..{head}")
     print(f"base {base[:10]}, {count} commit(s) under review", flush=True)
     mode = "full" if args.full else "pack"
@@ -376,16 +485,30 @@ def main():
         stop(f"{out} exists: a second paid run needs another --out")
     out.mkdir(parents=True)
 
-    job = prepare(repo, out, head, base, release, args.full, args.task)
+    job = prepare(repo, out, head, base, release, args.full, args.task,
+                  again)
+    version = review_version(args.review_version, args.task, host)
     if args.dry:
         size = sum(f.stat().st_size for f in (out / "prompt.txt",
                                               job / "pack.txt") if f.exists())
-        print(f"dry run: {review_version(args.review_version, args.task)}, "
-              f"{mode}, cap ${cap}, prompt and pack {size} bytes, {out}")
+        print(f"dry run: {version}, "
+              f"{mode}, {host}, cap ${cap}, prompt and pack {size} bytes, {out}")
         return 0
-    version = review_version(args.review_version, args.task)
-    return review(boxed(out, job, repo, args.full), out, cap, limit, version,
-                  mode)
+    about = {"version": version, "mode": mode, "host": host,
+             "round": (old[0]["round"] + (again is REPEAT)) if old else 0,
+             "base": base, "head": head}
+    pin = None
+    if host in TAGS:
+        sys.path.insert(0, str(TOOLS))
+        import openrouter_pin
+        pin = openrouter_pin.Pin(TAGS[host], key, cap)
+    try:
+        command = boxed(out, job, repo, args.full, pin and pin.base_url,
+                        old and old[1:])
+        return review(command, out, cap, limit, about, pin)
+    finally:
+        if pin:
+            pin.close()
 
 
 if __name__ == "__main__":
