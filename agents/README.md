@@ -21,6 +21,7 @@ nothing here restates them.
 | [`ci-watcher`](ci-watcher.md) | a run/PR that must reach a terminal state before anything else moves | one conclusion line and the failing jobs |
 | [`adversarial-reviewer`](adversarial-reviewer.md) | a diff or a claim you *want* to be true | findings with `file:line`, plus what it could not verify |
 | [`independent-verifier`](independent-verifier.md) | one specific claim somebody else already "verified" | the claim re-derived from the artifact, or contradicted |
+| [`history-searcher`](history-searcher.md) | one narrow question about the past of Unit or FreeUnit | a short answer with a source for every fact; a stronger model checks the main ones |
 | [`bug-hunter`](bug-hunter.md) | one slice of C source and one bug class, as one of many ([hunt skill](../skills/freeunit-hunt/SKILL.md)) | at most four candidates, not proven |
 | [`bug-verifier`](bug-verifier.md) | the shortlist of a bug hunt | each candidate reproduced or disproved by a run, with a small patch and a test |
 | [`release-orchestrator`](release-orchestrator.md) | a merge order to hold across many hours and several branch moves | the next exact command, for a human to run |
@@ -35,7 +36,7 @@ the same level whatever the main session uses. After an edit run `make agents`.
 
 | Role | Model | Effort |
 |---|---|---|
-| `ci-watcher`, `perf-runner` | haiku | medium |
+| `ci-watcher`, `perf-runner`, `history-searcher` | haiku | medium |
 | `remote-builder`, `packaging-archaeologist` | sonnet | medium |
 | `independent-verifier` | sonnet | high |
 | `adversarial-reviewer` | opus | high |
