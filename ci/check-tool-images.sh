@@ -125,8 +125,10 @@ for t in "$@"; do
             go version
             javac -version
             echo "pub fn f() {}" > /tmp/x.rs
-            rustc --target wasm32-wasip2 --crate-type lib --out-dir /tmp/w /tmp/x.rs
-            echo "wasm32-wasip2: OK"'
+            for t in wasm32-wasip1 wasm32-wasip2; do
+                rustc --target "$t" --crate-type lib --out-dir "/tmp/$t" /tmp/x.rs
+                echo "$t: OK"
+            done'
         ;;
     *)
         echo "check-tool-images: unknown image: $t" >&2
