@@ -27,7 +27,10 @@ same and there is no summary (`change` then measures all cases).
 | `SERVER_CPU`, `LOAD_CPU` | 0, 1 | two physical cores, when 0 and 1 are one |
 | `BUSY_PERCENT` | 10 | above it a host is not measured; raise it only for numbers next to other work |
 
-Exit code: 1 NO, 2 the run failed, 75 a host stayed busy, 3 UNKNOWN, 0 YES.
+Exit code: 1 NO, 2 the run failed, 75 a host stayed busy, 3 UNKNOWN, 0 YES. A YES
+for only some of the roles is UNKNOWN. A soak shorter than 10 minutes is always
+UNKNOWN. `change` also exits 0 when the model found nothing to measure; the last
+line says so, and it is not a YES.
 A YES here does not replace `release-bench.py --check` right before the tag.
 
 The machine that runs it needs ssh to the bench hosts, as `release-bench.py` does.

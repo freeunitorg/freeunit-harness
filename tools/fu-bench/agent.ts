@@ -99,7 +99,8 @@ function tool(args: string[]): Promise<{ code: number; table: string }> {
   });
 }
 
-/** release-bench says NO with exit 1, and so does a Python that failed: the last line tells them apart. */
+/** release-bench says NO with exit 1, and so does a Python that failed: the last line tells them apart.
+ *  It says YES for the roles that answered and still exits 3 when another role gave nothing. */
 async function measure(kind: 'BENCH' | 'SOAK', args: string[]): Promise<Result> {
   for (let attempt = 0; ; attempt++) {
     const { code, table } = await tool(args);
@@ -109,7 +110,8 @@ async function measure(kind: 'BENCH' | 'SOAK', args: string[]): Promise<Result> 
       continue;
     }
     const said = new RegExp(`^RELEASE-${kind} .*: (YES|NO|UNKNOWN)`, 'm').exec(table)?.[1];
-    return { answer: code === 75 ? 'BUSY' : said ?? 'ERROR', table };
+    const answer = said === 'YES' && code !== 0 ? 'UNKNOWN' : said ?? 'ERROR';
+    return { answer: code === 75 ? 'BUSY' : answer, table };
   }
 }
 
