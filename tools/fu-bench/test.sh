@@ -60,6 +60,9 @@ check 'the key does not reach the measurement' grep -q 'key=False' "$tmp/calls"
 run '' 1 '' release abc
 check 'exit 1 without an answer is an error, not a NO' [ "$status" = 2 ]
 
+run YES 3 '' release abc
+check 'a YES from only some roles is UNKNOWN' [ "$status" = 3 ]
+
 run '' 75 '' release abc
 check 'a busy host is tried again, then exit 75' [ "$status $(wc -l < "$tmp/calls")" = '75 3' ]
 
