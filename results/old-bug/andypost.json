@@ -1,0 +1,22 @@
+{
+  "format": "fu-result/1",
+  "job": "old-bug",
+  "commit": "abfc317e04df73b1bba1f296a4c1dbc639b874f1",
+  "files": {
+    "FreeUnitConnWrite.tla": "44e6682bb66b01f2ba2b6c2733a9102d8c869c16814a53685b30450ef2267cb1",
+    "FreeUnitConnWrite_master.cfg": "395653bc4804578e41d6397795fded11d2406393b9b9bbd19dca38d526b8673f"
+  },
+  "tool": "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88",
+  "result": {
+    "verdict": "broken",
+    "states": null
+  },
+  "machine": {
+    "system": "Linux",
+    "arch": "x86_64",
+    "with": "java",
+    "threads": 2,
+    "seconds": 1.3
+  },
+  "number": "cf1eeba03202f146"
+}
