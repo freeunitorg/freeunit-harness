@@ -22,6 +22,7 @@ when the `SKILL.md` sends you there.
 | [`freeunit-quorum`](../skills/freeunit-quorum/SKILL.md) | you want blind opinions of several open models on a public pull request, or on a choice between two |
 | [`freeunit-replies`](../skills/freeunit-replies/SKILL.md) | outside agents have answered, or you write a review job for one |
 | [`freeunit-verify`](../skills/freeunit-verify/SKILL.md) | a check just went green and you're about to trust it |
+| [`freeunit-circleci`](../skills/freeunit-circleci/SKILL.md) | you need a macOS run on your own fork, or you have to read a CircleCI run |
 
 Handing one of these procedures to another agent instead of running it
 yourself? [`agents/README.md`](../agents/README.md) has the brief shapes —
