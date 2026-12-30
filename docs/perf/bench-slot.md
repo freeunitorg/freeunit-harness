@@ -57,6 +57,36 @@ The old version refuses every crate that is built with `--remap-path-prefix`, an
 cache of one build takes 260 MB. Set `RUSTC_WRAPPER=sccache` and a cache directory below the root with a limit in
 `SCCACHE_CACHE_SIZE`; for C use ccache. A release check builds without a cache.
 
+## A test run that cleans up after itself
+
+```sh
+tools/bench_slot.py --role build scratch --root /srv/scratch --owner "PR 1332 under ASan" --save 'asan.*' -- sh asan.sh
+```
+
+`scratch` is for a run that measures nothing: tests, sanitizers, a bug repro. It needs no `init`, and runs go in
+parallel. On a bench host add `--lock`, so that it does not run beside a measurement.
+
+| place | what | at the end |
+|---|---|---|
+| `ROOT/slots/N/work` (`$BENCH_WORK`, also `TMPDIR` below it) | sources, builds, temporary files | deleted |
+| `ROOT/jobs/JOB/out` (`$BENCH_OUT`) | report and everything that must stay | kept |
+| `ROOT/cache` or `--cache DIR` | Go, Cargo, sccache and ccache | kept, shared |
+
+Before it deletes `work`, the tool copies into `out` the `*.log` files (the last 8 MB of each) and what `--save` names,
+and from each git checkout the commits that no remote has (`commits.bundle`), the uncommitted changes (`changes.patch`)
+and the new files below 1 MB. When a copy fails, `work` stays. `--keep-work` keeps it for a debugger; remove it
+yourself when you are done, or that slot is not used again.
+
+Nothing that was there before the run is deleted. A run that was killed with `SIGKILL`, or by a crash of the host,
+leaves its `work`; the next run says so and takes another slot.
+
+**Shared caches.** `GOCACHE`, `GOMODCACHE`, `CARGO_HOME`, `CCACHE_DIR` and `SCCACHE_DIR` point below the cache
+directory; a variable that the host already sets wins. One directory for all runs is what makes it shared: give
+`--cache` the same path in every call, for example `BUILD_CACHE` of the lab env file. sccache is used when it is in
+`PATH` or in `ROOT/bin`; without it Rust and wasm builds start cold, because `CARGO_TARGET_DIR` is unset so that build
+output goes with the job. C is cached only when the command uses ccache (`CC="ccache clang"`). sccache and ccache stop
+at 5 GB each; the Go build cache loses its oldest files above 5 GB. The module caches of Go and Cargo have no limit.
+
 ## Limits
 
 - It is no sandbox. It protects from mistakes, not from hostile code.

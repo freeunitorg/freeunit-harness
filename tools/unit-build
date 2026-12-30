@@ -66,6 +66,9 @@
 #               points are address-only. You can break on nxt_otel_rs_*, not
 #               step into it.
 #     shell     open a shell in the build environment
+#     clean     remove the synced tree of a remote or alpine run. Only a tree
+#               that this script marked; the shared caches stay. Copy what you
+#               need first, then run it: a one-off tree weighs gigabytes.
 #     config    print the resolved target, host, source and remote paths;
 #               touches no host
 #
@@ -388,13 +391,15 @@ sync_to() {
     st_prog=--info=stats1
     [ -t 1 ] && st_prog=--info=progress2
 
-    ssh "$1" "mkdir -p $REMOTE_ROOT/$2"
+    # The mark is what lets the clean verb delete the tree. Only a directory
+    # that does not exist yet gets it: never somebody's existing checkout.
+    ssh "$1" "[ -d $REMOTE_ROOT/$2 ] || { mkdir -p $REMOTE_ROOT/$2 && touch $REMOTE_ROOT/$2/.unit-build-tree; }"
     # Explicit, not left to set -e: a partial sync followed by a build is a
     # build of a tree nobody wrote, and set -e is off in any caller that
     # tests this function's status.
     rsync -a --delete "$st_prog" \
         --exclude '/build' --exclude '/src/otel/target' --exclude '/.git' \
-        --exclude '__pycache__' \
+        --exclude '__pycache__' --exclude '/.unit-build-tree' \
         "$SRC"/ "$1:$REMOTE_ROOT/$2/" \
         || die "rsync to $1:$REMOTE_ROOT/$2 failed (exit $?); nothing started"
 }
@@ -508,7 +513,9 @@ run_remote() {
     rr_env="export CARGO_HOME=\${CARGO_HOME:-$REMOTE_CACHE/cargo} \
         RUSTUP_HOME=\${RUSTUP_HOME:-$REMOTE_CACHE/rustup} \
         CARGO_TARGET_DIR=\${CARGO_TARGET_DIR:-$REMOTE_CACHE/cargo-target} \
-        TMPDIR=\${TMPDIR:-$rr_rtmp}; \
+        TMPDIR=\${TMPDIR:-$rr_rtmp} \
+        GOCACHE=\${GOCACHE:-$REMOTE_CACHE/go-build} \
+        GOMODCACHE=\${GOMODCACHE:-$REMOTE_CACHE/go-mod}; \
         mkdir -p $rr_rtmp $REMOTE_CACHE/logs"
 
     rr_cmd="cd $REMOTE_ROOT/$rr_name || exit 1; \
@@ -621,8 +628,12 @@ run_alpine() {
         shell)  ssh -t "$HOST" "docker exec -it $ra_c sh"; return ;;
     esac
 
+    # The container is only the toolchain: what it built is in the mounted
+    # tree and its output in the log, so it goes when the command ends.
+    ra_rm="; docker rm -f $ra_c >/dev/null"
+    [ "$VERB" != debug ] || ra_rm=
     ssh "$HOST" "tmux new-session -d -s $SESSION \
-        \"docker exec $ra_c sh -c '$ra_cmd' 2>&1 | tee $ra_log\"" \
+        \"docker exec $ra_c sh -c '$ra_cmd' 2>&1 | tee $ra_log$ra_rm\"" \
         || die "could not start tmux session $SESSION on $HOST"
     printf '%s\n' "container $ra_c started in tmux session $SESSION on $HOST"
     if [ "$VERB" = debug ]; then
@@ -634,7 +645,7 @@ run_alpine() {
     else
         printf '%s\n' "  ssh $HOST 'tail -40 $ra_log'"
     fi
-    printf '%s\n' "  ssh $HOST 'docker rm -f $ra_c'   # when finished"
+    [ "$VERB" != debug ] || printf '%s\n' "  ssh $HOST 'docker rm -f $ra_c'   # when finished"
     printf '%s\n' "disk on $HOST after container start:"; df_remote "$HOST"
 }
 
@@ -647,6 +658,19 @@ if [ "$VERB" = verify ]; then
         ssh "$HOST" "test -f $REMOTE_ROOT/$NAME/build/lib/libotel.a"; then
         verify_otel "$HOST" "$NAME"
     fi
+    exit 0
+fi
+
+# Only a tree that sync_to marked: never a directory that somebody else made.
+if [ "$VERB" = clean ]; then
+    [ "$TARGET" != local ] || die "clean is for -t remote or alpine; a local build is in your checkout"
+    claim_session "$HOST"
+    cl_dir=$REMOTE_ROOT/$NAME
+    ssh "$HOST" "test -f $cl_dir/.unit-build-tree" \
+        || die "$cl_dir has no .unit-build-tree mark: not made by this script (or an older one); not touched"
+    ssh "$HOST" "rm -rf $cl_dir" \
+        || die "could not remove all of $cl_dir (files that a container made as root?)"
+    printf '%s\n' "removed $cl_dir"
     exit 0
 fi
 

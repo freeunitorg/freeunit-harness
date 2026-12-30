@@ -141,6 +141,14 @@ shares those cores with a build, a test suite, or another agent is not a
 measurement. Establish an A/A noise floor (`ALLOW_SAME=1`) before claiming any
 delta. Benchmarks are serial, foreground work.
 
+**A test run removes its own heavy files.** Run a test, sanitizer or debug job on a shared host or a laptop through
+`tools/bench_slot.py scratch --root <dir> -- <command>`. The command builds in `$BENCH_WORK` and writes its report to
+`$BENCH_OUT`. At the end the work directory goes, with the processes, containers and images of the job
+(`--label fu-bench-job=$BENCH_JOB`); logs, patches and new commits are copied to `out` first, and the Go, Rust and C
+caches stay ([docs/perf/bench-slot.md](docs/perf/bench-slot.md#a-test-run-that-cleans-up-after-itself)). Never clean
+up in bulk, by a name pattern or with `docker prune`: that has removed files that were still needed. What an older run
+left is not yours to delete: report it. Put this rule into the brief of an agent that you start.
+
 **Cloud machines you start are yours to delete.** A throwaway repro or bench
 box keeps billing after the session ends, and one such instance with its IP and
 block volume once ran unnoticed for weeks because nothing tore it down. Name such machines with a
