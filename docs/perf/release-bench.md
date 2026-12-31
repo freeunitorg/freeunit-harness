@@ -44,6 +44,21 @@ guesses: no run of two equal builds has calibrated them yet. A soak writes `soak
 
 [`tools/fu-bench`](../../tools/fu-bench/README.md) runs the cases and the soak in one command.
 
+## Faster, without this machine, and no leftovers
+
+- **Lanes.** `<ROLE>_BENCH_LANES=4` (or `--lanes 4`) splits the cases over 4 lanes that run at the same time. Each
+  lane has its own three servers, ports and two physical cores, so it needs 8 quiet cores; with fewer, the run takes
+  as many lanes as fit. The lanes share memory and cache, so read the noise column: more noise than with one lane
+  means fewer lanes. The restarts under load still run one by one. The limits come from runs with one lane.
+- **Network.** The measurement runs on the host alone. `--start` starts it and returns; `--collect <run>` fetches the
+  answer later, also after a lost connection or a closed laptop. A host that does not answer at the start is left out
+  and the answer is UNKNOWN: name the hosts that are up with `--roles`. A commit that the host has already needs no
+  fetch there.
+- **Other work.** The container has no network and 8 GB of memory. A run stops with 75 when a GitLab job container
+  appears, or when the CPUs outside the lanes are over 25% busy for 30 seconds.
+- **Clean-up.** At the end of a run, the host removes the three builds and the work files. The git store, the build
+  logs and the run directories stay, and they are small. `--keep` leaves the builds for the next run.
+
 ## How it decides
 
 The limits and the arithmetic are in `tools/release-bench/judge.py`.
