@@ -5,6 +5,7 @@
 ```sh
 tools/release-bench.py pr/1138            # measure; about 10 minutes, builds included
 tools/release-bench.py --check <commit>   # right before the tag; measures nothing
+tools/release-bench.py pr/1138 --soak 120  # base and candidate side by side for 2 hours
 ```
 
 The last line is the answer, and the exit code says the same.
@@ -28,6 +29,35 @@ seconds in which the application restarts and the configuration reloads under lo
 
 Not covered: Drupal, Node.js, Java, Go, Ruby, Perl, Wasm, compression, njs, OpenTelemetry, and more than one router
 thread. A YES says nothing about them.
+
+## The soak
+
+`--soak MINUTES` runs no cases. The last release and the candidate run at the same time under the same fixed load
+(static, Python WSGI and ASGI, request bodies, PHP, new TLS connections, WebSocket). Every 10 seconds each gets a
+reload, every 30 seconds one of its applications restarts. The router is sampled for memory, shared memory,
+descriptors and bytes of disk IO.
+
+The answer is NO when the candidate crashed, lost more requests than the base (by 0.1% of all and by 10), failed
+more calls of the control API, or its router ends higher than the router of the base (memory or shared memory by 20%
+and 8 MB, descriptors by 10). It is UNKNOWN under 10 minutes or when a side gave no numbers. These limits are first
+guesses: no run of two equal builds has calibrated them yet. A soak writes `soak.json` and never counts for `--check`.
+
+[`tools/fu-bench`](../../tools/fu-bench/README.md) runs the cases and the soak in one command.
+
+## Faster, without this machine, and no leftovers
+
+- **Lanes.** `<ROLE>_BENCH_LANES=4` (or `--lanes 4`) splits the cases over 4 lanes that run at the same time. Each
+  lane has its own three servers, ports and two physical cores, so it needs 8 quiet cores; with fewer, the run takes
+  as many lanes as fit. The lanes share memory and cache, so read the noise column: more noise than with one lane
+  means fewer lanes. The restarts under load still run one by one. The limits come from runs with one lane.
+- **Network.** The measurement runs on the host alone. `--start` starts it and returns; `--collect <run>` fetches the
+  answer later, also after a lost connection or a closed laptop. A host that does not answer at the start is left out
+  and the answer is UNKNOWN: name the hosts that are up with `--roles`. A commit that the host has already needs no
+  fetch there.
+- **Other work.** The container has no network and 8 GB of memory. A run stops with 75 when a GitLab job container
+  appears, or when the CPUs outside the lanes are over 25% busy for 30 seconds.
+- **Clean-up.** At the end of a run, the host removes the three builds and the work files. The git store, the build
+  logs and the run directories stay, and they are small. `--keep` leaves the builds for the next run.
 
 ## How it decides
 
@@ -81,7 +111,8 @@ it later. It holds:
 - the answer (`yes`, `no` or `unknown`), crashes, errors, and one plain sentence for a reader who was not there.
 
 `tools/release-bench.py` keeps its own `run/release-bench/<run>/summary.json`, and `--check` reads only that. `run/` is
-local, so copy the record to a place that outlives the machine. There is no public place for the records yet.
+local; `--record DIR` writes these files, for the hosts that have `<ROLE>_BENCH_LABEL`. Copy a record to a place that
+outlives the machine. There is no public place for the records yet.
 
 ## Who starts it
 

@@ -8,9 +8,19 @@ image in the job, the build and the run happen inside that container.
   a1, a2  two copies of the last release; their difference is the noise
   b1      the candidate
 
+With "soak": seconds in the job, a1 and b1 run one long load instead (soak.py).
+
 All three run at the same time on their own ports, and take turns on every case,
 so a slow drift of the host hits them alike. The server is pinned to one core
 and the load generator to another.
+
+With "lanes" above 1 the cases are split over that many lanes, which run at the
+same time, each with its own three servers, ports and pair of physical cores.
+A run stops with 75 when a CI job starts on the host, or when other work uses
+the CPUs that the measurement leaves free.
+
+The builds and the work files go away at the end, unless the job says "keep";
+the git store, the build logs and the run directories stay.
 
 Exit: 0 measured, 1 error, 75 the host was busy. Only this run's processes are
 stopped, and only this run's lock is removed.
@@ -19,6 +29,7 @@ import contextlib
 import http.client
 import json
 import os
+import platform
 import re
 import shutil
 import signal
@@ -33,6 +44,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.dirname(HERE)]  # beside this file on a host, above it in the checkout
 import bench_slot  # noqa: E402
 import judge  # noqa: E402
+import soak  # noqa: E402
 
 BUSY = 75
 SIDES = ("a1", "b1", "a2")
@@ -94,6 +106,62 @@ def wait_quiet(limit, wait):
             raise SystemExit(BUSY)
 
 
+def pick_cpus(count):
+    """[(server cpu, load cpu)] for up to count lanes, no two on one physical core."""
+    cores = {}
+    for cpu in sorted(os.sched_getaffinity(0)):
+        siblings = read(f"/sys/devices/system/cpu/cpu{cpu}/topology/thread_siblings_list")
+        cores.setdefault((siblings or str(cpu)).strip(), str(cpu))
+    one = list(cores.values())
+    return [(one[2 * i], one[2 * i + 1]) for i in range(min(count, len(one) // 2))]
+
+
+def foreign_load(mine, seconds):
+    """Percent in use of the CPUs outside mine over some seconds, or 0 if none."""
+    def read_cpus():
+        out = {}
+        for line in open("/proc/stat"):
+            f = line.split()
+            if f[0][:3] == "cpu" and f[0][3:] and f[0][3:] not in mine:
+                v = [int(x) for x in f[1:9]]
+                out[f[0]] = (sum(v), v[3] + v[4])
+        return out
+    a = read_cpus()
+    time.sleep(seconds)
+    b = read_cpus()
+    total = sum(b[c][0] - a[c][0] for c in a if c in b)
+    idle = sum(b[c][1] - a[c][1] for c in a if c in b)
+    return 100 * (1 - idle / total) if total else 0
+
+
+def ci_job():
+    """The name of a GitLab job container on this host, or None."""
+    if not shutil.which("docker"):
+        return None
+    with contextlib.suppress(sp.SubprocessError, OSError):
+        names = sp.run(["docker", "ps", "--format", "{{.Names}}"], stdout=sp.PIPE,
+                       stderr=sp.DEVNULL, text=True, timeout=60).stdout.split()
+        return next((n for n in names if n.startswith("runner-")), None)
+    return None
+
+
+def watch(mine, measuring, limit, stop):
+    """Call stop(reason) once when the host is needed or no longer quiet.
+
+    The load counts only while the file measuring exists: the builds use all
+    CPUs.
+    """
+    high = 0
+    while True:
+        busy = foreign_load(mine, 10)
+        job = ci_job()
+        high = high + 1 if busy > limit and os.path.exists(measuring) else 0
+        if job:
+            return stop("a CI job started: " + job)
+        if high >= 3:
+            return stop("other work uses the free CPUs, %.0f%%" % busy)
+
+
 def fetch(job, root):
     """Unpack both revisions with clean trees. Returns the sides to build."""
     git = ["git", "--git-dir", root + "/repo.git"]
@@ -109,7 +177,10 @@ def fetch(job, root):
             shutil.rmtree(f"{root}/{old}", ignore_errors=True)
             with contextlib.suppress(FileNotFoundError):
                 os.unlink(f"{root}/{old}.built")
-        sp.run([*git, "fetch", "-q", "--depth", "1", job["repo"], sha], check=True)
+        # A commit that an earlier run fetched needs no network.
+        if sp.run([*git, "cat-file", "-e", sha + "^{commit}"], stderr=sp.DEVNULL).returncode:
+            sp.run([*git, "fetch", "-q", "--depth", "1", job["repo"], sha], check=True)
+        sp.run([*git, "update-ref", "refs/bench/" + sha, sha], check=True)
         os.makedirs(f"{root}/{side}")
         tar = sp.Popen([*git, "archive", sha], stdout=sp.PIPE)
         sp.run(["tar", "x", "-C", f"{root}/{side}"], stdin=tar.stdout, check=True)
@@ -117,6 +188,15 @@ def fetch(job, root):
             raise RuntimeError("git archive failed")
         todo.append((side, stamp))
     return todo
+
+
+def clean(root):
+    """Remove what runs make and can make again. Only these names."""
+    for name in ("a1", "a2", "b1", "w", "www"):
+        shutil.rmtree(f"{root}/{name}", ignore_errors=True)
+    for name in ("a1.built", "a2.built", "b1.built", "body16k", "body1m", "key", "cert", "pem"):
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(f"{root}/{name}")
 
 
 def read(path):
@@ -167,8 +247,8 @@ class Server:
 
     def __init__(self, side, bench):
         self.side, self.bench = side, bench
-        self.port = PORT + 10 * SIDES.index(side)
-        self.dir = f"{bench.root}/w/{side}"
+        self.port = bench.port + 10 * SIDES.index(side)
+        self.dir = f"{bench.root}/w/{bench.tag}{side}"
         shutil.rmtree(self.dir, ignore_errors=True)
         os.makedirs(self.dir + "/state")
         os.makedirs(self.dir + "/tmp")
@@ -179,7 +259,9 @@ class Server:
              "--control", f"unix:{self.dir}/c", "--pid", self.dir + "/pid",
              "--log", self.dir + "/log", "--statedir", self.dir + "/state",
              "--tmpdir", self.dir + "/tmp", "--modulesdir", b + "/lib/unit/modules"],
-            stdout=sp.DEVNULL, stderr=sp.DEVNULL)
+            stdout=sp.DEVNULL, stderr=sp.DEVNULL, cwd=self.dir,  # a core file goes with w/
+            # Lanes share the builds: the session tells their processes apart.
+            start_new_session=bool(bench.tag))
         try:
             for _ in range(200):
                 with contextlib.suppress(OSError):
@@ -203,7 +285,7 @@ class Server:
         if r.status != 200:
             raise RuntimeError(f"{self.side} {method} {uri}: {r.status} {text!r}")
 
-    def configure(self):
+    def configure(self, body=16 << 20):
         def at(offset):
             return "127.0.0.1:%d" % (self.port + offset)
 
@@ -216,7 +298,7 @@ class Server:
         if self.bench.job["php"] == "none":
             php = python("wsgi", 1)  # the php cases do not run then
         self.ctl("PUT", "/config", json.dumps({
-            "settings": {"listen_threads": 1, "http": {"max_body_size": 16 << 20}},
+            "settings": {"listen_threads": 1, "http": {"max_body_size": body}},
             "listeners": {
                 at(0): {"pass": "routes/main"},
                 at(1): {"pass": "routes/main", "tls": {"certificate": "bench"}},
@@ -263,7 +345,8 @@ class Server:
         out, build_dir = [], f"{self.bench.root}/{self.side}/build/"
         for d in filter(str.isdigit, os.listdir("/proc")):
             with contextlib.suppress(OSError):
-                if os.readlink(f"/proc/{d}/exe").startswith(build_dir):
+                if (os.readlink(f"/proc/{d}/exe").startswith(build_dir)
+                        and (not self.bench.tag or os.getsid(int(d)) == self.proc.pid)):
                     out.append(int(d))
         return out
 
@@ -293,10 +376,14 @@ class Server:
 class Bench:
     def __init__(self, job, root):
         self.job, self.root = job, root
+        lane = job.get("lane")
+        self.tag = "" if lane is None else f"{lane}-"
+        self.port = PORT + 100 * (lane or 0)
         self.rows, self.errors, self.crashes, self.restart = [], [], [], []
         self.left = []  # processes that outlived their server
         self.metric = "instr" if self.can_count() else "cpu_us"
-        self.files()
+        if lane is None:  # the lanes use the files of the run that started them
+            self.files()
 
     def can_count(self):
         """Hardware instruction counters: far less noise than CPU time."""
@@ -364,7 +451,7 @@ class Bench:
         pids = [p for p, line in server.tree().items()
                 if re.search("router|application|prototype", line)
                 and (case == "pydyn-ka" or '"dyn"' not in line)]
-        wrap, out = (), self.root + "/w/perf.txt"
+        wrap, out = (), f"{self.root}/w/{self.tag}perf.txt"
         if self.metric == "instr":
             wrap = ("perf", "stat", "-x,", "-o", out, "-e", METRICS_PERF,
                     "-p", ",".join(map(str, pids)), "--")
@@ -457,24 +544,60 @@ class Bench:
             self.crashes += server.stop()
         self.restart.append({"v": side, "reloads": count, "errors": errors})
 
-    def run(self):
-        job = self.job
-        cases = [c for c in job["cases"] if job["php"] != "none" or not c.startswith("php-")]
-        for port in range(PORT, PORT + 30):
+    def free_ports(self):
+        for port in range(self.port, self.port + 30):
             with socket.socket() as s:
                 s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
                 s.bind(("127.0.0.1", port))  # a leftover server must fail here
-        self.series(1, job["rounds"], cases)
+
+    def passes(self, cases):
+        self.free_ports()
+        self.series(1, self.job["rounds"], cases)
         again = [c for c, r in judge.judge_host(self.rows, self.metric).items()
                  if r["state"] != "clear"]
         if again:
             say("not clear yet: " + " ".join(again))
-            self.series(2, 2 * job["rounds"], again)
+            self.series(2, 2 * self.job["rounds"], again)
+
+    def lanes(self, cpus, cases, run_dir):
+        """Split the cases over one process per lane and take their rows."""
+        children = []
+        try:
+            for i, (server, load) in enumerate(cpus):
+                path = f"{run_dir}/lane-{i}.json"
+                with open(path, "w") as f:
+                    json.dump({**self.job, "lane": i, "server_cpu": server, "load_cpu": load,
+                               "cases": cases[i::len(cpus)]}, f)
+                say(f"lane {i}: server on CPU {server}, load on CPU {load}")
+                children.append(sp.Popen([sys.executable, HERE + "/host.py", path, "--inner"]))
+            for i, child in enumerate(children):
+                if child.wait():
+                    raise RuntimeError(f"lane {i} failed, exit {child.returncode}")
+                part = json.loads(read(f"{run_dir}/lane-{i}.json.out"))
+                for name in ("rows", "errors", "crashes", "left"):
+                    getattr(self, name).extend(part[name])
+        finally:
+            for child in children:
+                if child.poll() is None:
+                    child.terminate()
+            for child in children:
+                child.wait()
+
+    def run(self, run_dir):
+        job = self.job
+        cases = [c for c in job["cases"] if job["php"] != "none" or not c.startswith("php-")]
+        cpus = pick_cpus(min(job.get("lanes") or 1, len(cases)))
+        if len(cpus) > 1:
+            self.lanes(cpus, cases, run_dir)
+        else:
+            self.passes(cases)
+        self.free_ports()
         say("restarts and reloads under load")
         for side in ["a1"] * 2 + ["b1"] * job["restarts"]:
             self.restarts(side, 10)
         return {"metric": self.metric, "rows": self.rows, "errors": self.errors,
-                "crashes": self.crashes, "restart": self.restart, "left": self.left}
+                "crashes": self.crashes, "restart": self.restart, "left": self.left,
+                "lanes": max(1, len(cpus))}
 
 
 def cpu_ns(pids):
@@ -494,6 +617,8 @@ def in_container(job, path, root):
         "--label", "fu-bench-job=" + os.path.basename(root),
         "--user", f"{os.getuid()}:{os.getgid()}", "--cap-add", "PERFMON",
         "--security-opt", "seccomp=unconfined", "-e", "HOME=/tmp",
+        # The servers and the load talk over the loopback only.
+        "--network", "none", "--memory", "8g", "--memory-swap", "8g", "--pids-limit", "4096",
         "-v", f"{root}:{root}", "-v", f"{job['oha']}:{job['oha']}:ro", "-w", root,
         "--entrypoint", "python3", job["image"], HERE + "/host.py", path, "--inner"]
     try:
@@ -503,10 +628,26 @@ def in_container(job, path, root):
         raise
 
 
+def one_lane(job, path, root):
+    """One lane of Bench.lanes(): measure its cases, write its rows."""
+    bench = Bench(job, root)
+    bench.passes(job["cases"])
+    with open(path + ".out", "w") as f:
+        json.dump({"rows": bench.rows, "errors": bench.errors, "crashes": bench.crashes,
+                   "left": bench.left}, f)
+    return 0
+
+
 def inner(job, path, root):
+    if job.get("lane") is not None:
+        return one_lane(job, path, root)
     build(root, job)
     wait_quiet(job["busy"], 600)
-    result = Bench(job, root).run()
+    open(os.path.dirname(path) + "/measuring", "w").close()
+    bench = Bench(job, root)
+    result = soak.run(bench, Server, HERE) if job.get("soak") else bench.run(os.path.dirname(path))
+    result["arch"] = platform.machine()
+    result["libc"] = "glibc" if platform.libc_ver()[0] == "glibc" else "musl"
     with open(path + ".tmp", "w") as f:
         json.dump(result, f)
     os.replace(path + ".tmp", os.path.dirname(path) + "/result.json")
@@ -521,6 +662,9 @@ def main():
         if signal.getsignal(s) != signal.SIG_IGN:  # keep what nohup set
             signal.signal(s, bench_slot.quit_once)
     os.environ["LC_ALL"] = "C"
+    if "--inner" not in sys.argv:  # the driver asks whether this process still lives
+        with open(os.path.dirname(path) + "/pid", "w") as f:
+            f.write("%d\n" % os.getpid())
     if "--inner" in sys.argv:
         return inner(job, path, root)
     siblings = read(f"/sys/devices/system/cpu/cpu{job['server_cpu']}/topology/thread_siblings_list")
@@ -530,10 +674,38 @@ def main():
     trees = ":".join(f"{root}/{d}" for d in ("a1", "a2", "b1", "w"))
     with bench_slot.lock(job["owner"], job["wait"] / 60, trees,
                          job=os.path.basename(root)):
-        job["todo"] = fetch(job, root)
-        with open(path, "w") as f:
-            json.dump(job, f)
-        return in_container(job, path, root) if job["image"] else inner(job, path, root)
+        measuring = os.path.dirname(path) + "/measuring"
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(measuring)
+        cpus = pick_cpus(job.get("lanes") or 1)
+        used = {c for pair in cpus for c in pair} if len(cpus) > 1 else {
+            job["server_cpu"], job["load_cpu"]}
+
+        def stop(reason):
+            say("stopping: " + reason)
+            stopped.append(reason)
+            os.kill(os.getpid(), signal.SIGTERM)
+
+        stopped = []
+        if ci_job():
+            say("a CI job runs on this host")
+            return BUSY
+        threading.Thread(target=watch, args=(used, measuring, 25, stop), daemon=True).start()
+        try:
+            job["todo"] = fetch(job, root)
+            with open(path, "w") as f:
+                json.dump(job, f)
+            return in_container(job, path, root) if job["image"] else inner(job, path, root)
+        except SystemExit:
+            if stopped:
+                raise SystemExit(BUSY) from None
+            raise
+        finally:
+            # A signal in the middle of a stop can leave a server behind.
+            for d in ("a1", "a2", "b1", "w"):
+                bench_slot.stop(lambda: bench_slot.users_of(f"{root}/{d}"))
+            if not job.get("keep"):
+                clean(root)
 
 
 if __name__ == "__main__":
