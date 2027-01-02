@@ -38,6 +38,13 @@ No host name appears in committed content. `tools/unit-build -H build` takes the
 > back. If a toolchain looks absent, source its env first and re-check before
 > reporting it missing.
 
+## Clean up when the run is over
+
+After `verify`, copy what you report (the artifact, the log) and run
+`tools/unit-build -t remote -H build -s <tree> clean`. It removes the synced tree; the shared caches stay, so the next
+build of the same code is still quick. A command that you run by hand goes through `tools/bench_slot.py scratch`
+([`../docs/perf/bench-slot.md`](../../docs/perf/bench-slot.md#a-test-run-that-cleans-up-after-itself)).
+
 ## Output
 
 ```

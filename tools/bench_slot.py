@@ -7,6 +7,8 @@ Usage:
   bench_slot.py [--role ROLE] clean  --root DIR [--apply] [--wait MIN]
   bench_slot.py [--role ROLE] run    --root DIR --owner TEXT [--need 2G]
                                   [--limit 8G] [--time MIN] [--wait MIN] -- COMMAND...
+  bench_slot.py [--role ROLE] scratch --root DIR [--cache DIR] [--save GLOB]...
+                                  [--keep-work] [--lock] -- COMMAND...
 
 run takes the lock of the host, makes room, runs COMMAND in an empty directory,
 stops every process that is left, deletes the work directory and frees the
@@ -19,7 +21,26 @@ uses too much disk. COMMAND finds two directories in its environment:
 A container that COMMAND starts needs --label fu-bench-job=$BENCH_JOB, or it
 outlives the job.
 
-What may be deleted. Only DIR/bench-root.json decides, and a directory without
+scratch is for a test, sanitizer or debug run that measures nothing. It needs
+no init and sets no limit, and runs go in parallel. At the end it deletes only
+the work that it made:
+  BENCH_WORK   DIR/slots/<n>/work, TMPDIR is BENCH_WORK/tmp. A run takes the
+               first free n, so the path repeats and sccache can hit.
+  BENCH_OUT    DIR/jobs/<job>/out, kept
+Before the delete it copies into out what cannot be built again: *.log files and
+--save matches (under logs/), and from each git checkout the commits that no
+remote has, the uncommitted changes and the small new files (under git/). When
+a copy fails, work stays, and its slot is not used again until it is moved away.
+It stops the processes of the job and removes its containers and images, which
+need --label fu-bench-job=$BENCH_JOB.
+
+The caches of Go, Cargo, sccache and ccache are shared by all runs, in --cache
+(DIR/cache), and are never deleted with a job. A variable that is already set
+wins. CARGO_TARGET_DIR is unset, so that build output stays in work. sccache is
+used when it is in PATH or in DIR/bin. --lock takes the lock of the host: use it
+on a bench host, where a run beside a measurement spoils it.
+
+What run and clean may delete. Only DIR/bench-root.json decides, and a directory without
 that file is refused. init writes it. Its rules name patterns under DIR:
   cache    can be built again. The oldest go first, when room is needed.
   result   goes only when it is collected and older than the days of the rule.
@@ -223,6 +244,149 @@ def remove_containers(job):
             sp.run(["docker", "rm", "-f", *ids], stdout=sp.DEVNULL, timeout=120)
 
 
+def remove_images(job):
+    """Images that were built with the label of the job. No -f: an image in use stays."""
+    if not shutil.which("docker"):
+        return
+    with contextlib.suppress(sp.SubprocessError):
+        names = sp.run(["docker", "images", "--filter", "label=fu-bench-job=" + job,
+                        "--format", "{{.Repository}}:{{.Tag}} {{.ID}}"],
+                       stdout=sp.PIPE, stderr=sp.DEVNULL, text=True, timeout=60).stdout.split("\n")
+        ids = [i if "<none>" in n else n for n, _, i in (x.partition(" ") for x in names if x)]
+        if ids:
+            say(f"removing {len(ids)} images of the job")
+            sp.run(["docker", "rmi", *ids], stdout=sp.DEVNULL, timeout=300)
+
+
+# ---- caches -------------------------------------------------------------------
+
+CACHE_LIMIT = "5G"  # for each of sccache, ccache and the Go build cache
+
+
+def cache_env(root, cache, slot):
+    env = dict(os.environ)
+    env.pop("CARGO_TARGET_DIR", None)
+    for name, value in (("GOCACHE", f"{cache}/go-build"), ("GOMODCACHE", f"{cache}/go-mod"),
+                        ("CARGO_HOME", f"{cache}/cargo"), ("CCACHE_DIR", f"{cache}/ccache"),
+                        ("CCACHE_MAXSIZE", CACHE_LIMIT), ("SCCACHE_DIR", f"{cache}/sccache"),
+                        ("SCCACHE_CACHE_SIZE", CACHE_LIMIT)):
+        env.setdefault(name, value)
+    sccache = shutil.which("sccache") or shutil.which("sccache", path=root + "/bin")
+    if sccache:
+        env.setdefault("RUSTC_WRAPPER", sccache)
+        env.setdefault("CARGO_INCREMENTAL", "0")  # sccache does not cache an incremental build
+        # A server of our own: stopping the processes of this job must not end another's build.
+        env["SCCACHE_SERVER_PORT"] = str(4300 + slot)
+    return env
+
+
+def trim(directory, limit):
+    """Delete the oldest files until directory fits. Go has an age limit only, and marks what it uses."""
+    files, total = [], 0
+    for top, _, names in os.walk(directory):
+        for n in names:
+            with contextlib.suppress(OSError):
+                s = os.lstat(f"{top}/{n}")
+                total += s.st_blocks * 512
+                files.append((s.st_mtime, s.st_blocks * 512, f"{top}/{n}"))
+    for changed, n, path in sorted(files):
+        if total <= limit or time.time() - changed < 86400:
+            break
+        with contextlib.suppress(OSError):
+            os.unlink(path)
+            total -= n
+
+
+def take_slot(root):
+    """(number, open lock file) of the first slot with no run and no work left in it."""
+    for n in range(1, 100):
+        place = f"{root}/slots/{n}"
+        os.makedirs(place, exist_ok=True)
+        f = open(place + "/lock", "a")
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            f.close()
+            continue
+        if not os.path.lexists(place + "/work"):
+            return n, f
+        say(f"{place}/work is left from a run that was killed or kept it; not touched")
+        f.close()
+    raise Refused(f"no free slot in {root}/slots")
+
+
+# ---- what a scratch run keeps -------------------------------------------------
+
+SMALL, LOGS = 8 << 20, 200 << 20
+
+
+def save_files(work, out, globs):
+    """Copy logs and --save matches. A log above SMALL keeps its end only."""
+    total = 0
+    for top, dirs, files in os.walk(work):
+        dirs.sort()
+        for name in sorted(files):
+            path = f"{top}/{name}"
+            rel = os.path.relpath(path, work)
+            asked = any(fnmatch.fnmatch(rel, g) or fnmatch.fnmatch(name, g) for g in globs)
+            if not (asked or name.endswith(".log")) or not os.path.isfile(path) or os.path.islink(path):
+                continue
+            n = os.path.getsize(path)
+            if not asked:
+                if total + min(n, SMALL) > LOGS:
+                    say(f"not saved, over {human(LOGS)} of logs: {rel}")
+                    continue
+                total += min(n, SMALL)
+            to = f"{out}/logs/{rel}"
+            os.makedirs(os.path.dirname(to), exist_ok=True)
+            with open(path, "rb") as f, open(to, "wb") as t:
+                if not asked and n > SMALL:
+                    f.seek(n - SMALL)
+                shutil.copyfileobj(f, t)
+
+
+def save_checkouts(work, out):
+    """Write to out what only a git checkout below work has. Raises when that fails."""
+    unread = []
+    tops = [top for top, dirs, files in os.walk(work, onerror=unread.append)
+            if ".git" in dirs or ".git" in files]
+    if unread:
+        raise unread[0]
+    for number, top in enumerate(tops):
+        def git(*args):
+            return sp.run(["git", "-c", "safe.directory=*", "-C", top, *args],
+                          stdout=sp.PIPE, check=True, timeout=300).stdout
+
+        refs = ["HEAD"]
+        if os.path.isdir(top + "/.git"):  # a worktree leaves its branches in the outer repository
+            refs += ["--branches", "--tags"]
+            if git("for-each-ref", "refs/stash"):
+                refs.append("refs/stash")
+        fetched = git("rev-parse", "--git-path", "FETCH_HEAD").decode().strip()
+        skip = ["--remotes"]
+        if read(os.path.join(top, fetched)):
+            skip.append("FETCH_HEAD")  # downloaded, not made here
+        commits = git("rev-list", "-n", "1", *refs, "--not", *skip)
+        changes = git("diff", "--binary", "HEAD")
+        new = [f for f in git("ls-files", "-z", "--others", "--exclude-standard").decode().split("\0")
+               if f and os.path.isfile(f"{top}/{f}") and not os.path.islink(f"{top}/{f}")
+               and os.path.getsize(f"{top}/{f}") <= SMALL // 8]
+        if not (commits or changes or new):
+            continue
+        to = f"{out}/git/{number}"
+        os.makedirs(to, exist_ok=True)
+        with open(to + "/from", "w") as f:
+            f.write(os.path.relpath(top, work) + "\n" + git("rev-parse", "HEAD").decode())
+        if commits:
+            git("bundle", "create", to + "/commits.bundle", *refs, "--not", *skip)
+        if changes:
+            with open(to + "/changes.patch", "wb") as f:
+                f.write(changes)
+        for name in new:
+            os.makedirs(os.path.dirname(f"{to}/new/{name}"), exist_ok=True)
+            shutil.copyfile(f"{top}/{name}", f"{to}/new/{name}")
+
+
 # ---- the lock -----------------------------------------------------------------
 
 def holder():
@@ -387,6 +551,28 @@ def free(path):
     return s.f_bavail * s.f_frsize
 
 
+def remove_tree(top):
+    """Delete top. Nothing when a mount point is below it."""
+    def writable(function, path, _):  # Go makes its module cache read-only
+        with contextlib.suppress(OSError):
+            for p in (os.path.dirname(path), path):
+                # the parent of top is not ours to change. Directories only: a link
+                # points elsewhere, and a file can have a second name outside.
+                if p.startswith(top) and stat_module.S_ISDIR(os.lstat(p).st_mode):
+                    os.chmod(p, 0o700)
+            if function in (os.unlink, os.rmdir):
+                function(path)  # others need more arguments; the next pass does them
+    if at := mounted(top):
+        say(f"not deleted {top}: {at} is a mount point")
+        return
+    for _ in range(8):  # one pass per level of directories that cannot be listed
+        if not os.path.exists(top):
+            return
+        shutil.rmtree(top, onerror=writable)
+    if os.path.exists(top):
+        say(f"cannot delete all of {top}: files of another user?")
+
+
 class Root:
     """A directory that this tool may clean."""
 
@@ -476,26 +662,7 @@ class Root:
             say(f"deleted {entry[0]} ({human(entry[2])})")
 
     def empty_trash(self):
-        trash = f"{self.dir}/{TRASH}"
-
-        def writable(function, path, _):  # Go makes its module cache read-only
-            with contextlib.suppress(OSError):
-                for p in (os.path.dirname(path), path):
-                    # the parent of the trash is the root: not ours to change. Directories only: a link
-                    # points elsewhere, and a file can have a second name outside.
-                    if p.startswith(trash) and stat_module.S_ISDIR(os.lstat(p).st_mode):
-                        os.chmod(p, 0o700)
-                if function in (os.unlink, os.rmdir):
-                    function(path)  # others need more arguments; the next pass does them
-        if at := mounted(trash):
-            say(f"not emptied {trash}: {at} is a mount point")
-            return
-        for _ in range(8):  # one pass per level of directories that cannot be listed
-            if not os.path.exists(trash):
-                return
-            shutil.rmtree(trash, onerror=writable)
-        if os.path.exists(trash):
-            say(f"cannot delete all of {trash}: files of another user?")
+        remove_tree(f"{self.dir}/{TRASH}")
 
     def make_room(self, need):
         """Call it with the lock held."""
@@ -654,6 +821,67 @@ def cmd_run(a):
     return STOPPED if reason else code if code >= 0 else 128 - code
 
 
+def cmd_scratch(a):
+    if not a.command:
+        raise Refused("scratch needs a command after --")
+    root = os.path.realpath(a.root)
+    cache = os.path.realpath(a.cache or root + "/cache")
+    job = time.strftime("%Y%m%dT%H%M%S-") + str(os.getpid())
+    out = f"{root}/jobs/{job}/out"
+    os.makedirs(out)
+    slot, slot_lock = take_slot(root)
+    work = f"{root}/slots/{slot}/work"
+    host = lock(a.owner or "scratch " + job, a.wait, work, "", job) if a.lock else contextlib.nullcontext()
+    with slot_lock, host:
+        return scratch(a, root, cache, job, slot, work, out)
+
+
+def scratch(a, root, cache, job, slot, work, out):
+    for d in (work, work + "/tmp"):
+        os.mkdir(d)  # fails when it exists: we delete only what we made
+    mine = identity(work)
+    ctypes.CDLL(None).prctl(36, 1, 0, 0, 0)  # PR_SET_CHILD_SUBREAPER: daemons stay ours
+    env = {**cache_env(root, cache, slot), "BENCH_JOB": job, "BENCH_WORK": work, "BENCH_OUT": out,
+           "TMPDIR": work + "/tmp"}
+    say(f"job {job}: {shlex.join(a.command)}")
+    code = 1
+    try:
+        code = sp.Popen(a.command, cwd=work, env=env, start_new_session=True,
+                        stdin=sp.DEVNULL).wait()
+    except OSError as e:
+        say(str(e))
+        code = 127
+    finally:
+        for s in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+            signal.signal(s, signal.SIG_IGN)   # no signal may cut the clean-up
+        n = stop(lambda: descendants(os.getpid()) | users_of(work))
+        if n:
+            say(f"stopped {n} processes that the job left")
+        remove_containers(job)
+        remove_images(job)
+        keep = "--keep-work" if a.keep_work else ""
+        if not keep and identity(work) != mine:
+            keep = "it is not the directory that this run made"
+        if not keep:
+            try:
+                save_files(work, out, a.save)
+                save_checkouts(work, out)
+            except (OSError, sp.SubprocessError, UnicodeError) as e:
+                keep = f"could not save what is in it: {e}"
+        if keep:
+            say(f"not deleted {work}: {keep}")
+        else:
+            size_was = disk_use(work)
+            remove_tree(work)
+            if not os.path.lexists(work):
+                say(f"deleted {work} ({human(size_was)})")
+        trim(env["GOCACHE"], size(CACHE_LIMIT))
+        with open(out + "/job.json", "w") as f:
+            json.dump({"job": job, "owner": a.owner, "command": a.command, "exit": code}, f)
+        say(f"results: {out}")
+    return code if code >= 0 else 128 - code
+
+
 def on_role(role, args):
     """Run this file on the host of a role. The job there survives the connection."""
     tools = os.path.dirname(os.path.abspath(__file__))
@@ -712,13 +940,13 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, usage=argparse.SUPPRESS,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="verb", required=True)
-    for name in ("init", "status", "clean", "run"):
+    for name in ("init", "status", "clean", "run", "scratch"):
         p = sub.add_parser(name)
         p.add_argument("--root", required=True)
         if name == "init":
             p.add_argument("--quota", required=True)
             p.add_argument("--floor", default="10G")
-        if name in ("clean", "run"):
+        if name in ("clean", "run", "scratch"):
             p.add_argument("--wait", type=float, default=60)
         if name == "clean":
             p.add_argument("--apply", action="store_true")
@@ -728,14 +956,22 @@ def main():
             p.add_argument("--limit", type=size)
             p.add_argument("--time", type=float, default=120)
             p.add_argument("command", nargs=argparse.REMAINDER)
+        if name == "scratch":
+            p.add_argument("--owner", default="")
+            p.add_argument("--save", action="append", default=[])
+            p.add_argument("--keep-work", action="store_true")
+            p.add_argument("--cache")
+            p.add_argument("--lock", action="store_true")
+            p.add_argument("command", nargs=argparse.REMAINDER)
     a = ap.parse_args(argv)
-    if a.verb == "run" and a.command[:1] == ["--"]:
+    if a.verb in ("run", "scratch") and a.command[:1] == ["--"]:
         a.command = a.command[1:]
     for s in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
         if signal.getsignal(s) != signal.SIG_IGN:  # keep what nohup set
             signal.signal(s, quit_once)
     try:
-        return {"init": cmd_init, "status": cmd_status, "clean": cmd_clean, "run": cmd_run}[a.verb](a)
+        return {"init": cmd_init, "status": cmd_status, "clean": cmd_clean, "run": cmd_run,
+                "scratch": cmd_scratch}[a.verb](a)
     except Refused as e:
         say(str(e))
         return 2
