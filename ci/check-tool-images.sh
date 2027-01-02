@@ -1,9 +1,10 @@
 #!/bin/sh
 # check-tool-images.sh - run real work in the images of ci/Dockerfile.tools.
 #
-# Usage: ci/check-tool-images.sh [tools|model|build ...]
-#   default: all three. The images must exist locally as fu-tools, fu-model and
-#   fu-build; docs/tool-images.md has the build commands. PREFIX changes "fu-".
+# Usage: ci/check-tool-images.sh [tools|model|build|debug|bench|full ...]
+#   default: all six. The images must exist locally as fu-tools, fu-model and so
+#   on; docs/tool-images.md has the build commands. PREFIX changes "fu-", as for
+#   the Alpine images, which have no "model".
 #
 # The checkouts are fresh clones in a temporary directory, so no tree of yours
 # is touched. UNIT_GIT and MODEL_GIT select other repositories, for example a
@@ -15,7 +16,7 @@ prefix=${PREFIX:-fu-}
 UNIT_GIT=${UNIT_GIT:-https://github.com/freeunitorg/freeunit.git}
 MODEL_GIT=${MODEL_GIT:-https://github.com/andypost/freeunit-model.git}
 harness=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
-[ $# -gt 0 ] || set -- tools model build
+[ $# -gt 0 ] || set -- tools model build debug bench full
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -70,7 +71,8 @@ for t in "$@"; do
         in_image build "$work/unit" '
             compile() {
                 rm -rf build Makefile
-                ./configure --openssl --tests --zlib --zstd --brotli >/dev/null
+                ./configure --openssl --tests --zlib --zstd --brotli \
+                    ${UNIT_CC_OPT:+--cc-opt="$UNIT_CC_OPT"} >/dev/null
                 make -j"$(nproc)" unitd tests > /tmp/make.log 2>&1 \
                     || { tail -n 30 /tmp/make.log; exit 1; }
             }
@@ -84,13 +86,49 @@ for t in "$@"; do
             [ "$hits" -gt 100 ]
             ./configure python --config=python3-config >/dev/null
             ./configure perl >/dev/null
-            ./configure php >/dev/null
+            ./configure php ${PHP_CONFIG:+--config="$PHP_CONFIG"} \
+                ${PHP_LIB_PATH:+--lib-path="$PHP_LIB_PATH"} >/dev/null
             make -j"$(nproc)" python3 perl php > /tmp/make.log 2>&1 \
                 || { tail -n 30 /tmp/make.log; exit 1; }
             echo "modules python, perl, php: OK"
             rustc --version
             clang-query --version | head -n 1
-            pahole --version'
+            pahole --version
+            echo "pub fn f() {}" > /tmp/x.rs
+            for i in 1 2; do
+                sccache rustc --crate-name x --crate-type lib --emit=link \
+                    --out-dir /tmp/rs /tmp/x.rs
+            done
+            sccache --show-stats | grep -E "^Cache hits +[1-9]"'
+        ;;
+    debug)
+        in_image debug "$harness" '
+            gdb -batch -ex run --args /bin/true
+            valgrind --error-exitcode=1 -q /bin/true
+            strace -o /tmp/strace /bin/true || echo "strace: needs ptrace at run time"
+            sccache --version'
+        ;;
+    bench)
+        in_image bench "$harness" '
+            oha --version
+            h2load --version
+            for c in wrk ab perf; do command -v "$c" >/dev/null; done
+            perf --version
+            if command -v gcc; then echo "bench has a compiler"; exit 1; fi'
+        ;;
+    full)
+        in_image full "$harness" '
+            oha --version
+            for c in gdb valgrind wrk h2load perf sccache node npm ruby; do
+                command -v "$c" >/dev/null || { echo "missing: $c"; exit 1; }
+            done
+            go version
+            javac -version
+            echo "pub fn f() {}" > /tmp/x.rs
+            for t in wasm32-wasip1 wasm32-wasip2; do
+                rustc --target "$t" --crate-type lib --out-dir "/tmp/$t" /tmp/x.rs
+                echo "$t: OK"
+            done'
         ;;
     *)
         echo "check-tool-images: unknown image: $t" >&2
