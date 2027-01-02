@@ -1,0 +1,23 @@
+# A/B of freeunit#1063 head against its base with 20 browser request headers,
+# including duplicates (2x Accept, 3x Cookie, 2x X-Forwarded-For).
+# A = master f87172a9f (PR base), B = #1063 head 3daf256ca.
+# Same build flags as run/perf-lab/jobs/1063-ab.job: --openssl --tests plus
+# the python3 module that remote.sh adds for py-* workloads.
+# A pre-cell check shows that all 20 header lines arrive in the WSGI app.
+JOB=1063-hdrs
+ISSUE=https://github.com/freeunitorg/freeunit-exp/issues/168
+REV_A=f87172a9fd100ba06f41d943bd281b2b1c919e5e
+REV_B=3daf256ca8a520531995e235dca58a96c42796c8
+WORKLOAD=py-wsgi-len
+HEADERS_FILE=tools/perf-lab/headers/dup20.txt
+CONNS=8 64
+WARM=3
+DUR=10
+REPS=2
+APP_PROCS=4
+PERF=1
+STRACE=0
+PRIMARY=r_instructions
+CONFIGURE_ARGS=--openssl --tests
+EXPECT=router instructions lower in B (r_instructions); the 20 request headers arrive in the WSGI app; ok equal, bad 0, alerts 0
+FALSIFY=r_instructions NO CLAIM, NOISY or a drop under 5 percent: the counted saving does not reach the oha path (check that the 20 header lines arrive: the pre-cell header check fails)
