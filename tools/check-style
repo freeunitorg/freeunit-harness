@@ -5,7 +5,9 @@
 # style is enforced by review plus mechanical gates in .github/workflows/.
 # This script runs these three:
 #
-#   lint-whitespace.yml    `git log --check` over the commits in the PR
+#   lint-whitespace.yml    `git log --check` over the commits in the PR, the
+#                          release version sites, and the generated files
+#                          (CHANGES, pkg/docker)
 #   lint-shell.yml         `.github/scripts/lint-shell.sh`: it picks each tracked
 #                          script by the interpreter on its #! line, and runs
 #                          dash -n or bash -n, then `shellcheck` -S warning at
@@ -56,6 +58,33 @@ else
         echo "  ✓ clean"
     fi
 fi
+
+# The other steps of lint-whitespace.yml.  A tree from before a step has no
+# script or no target for it.
+echo
+echo "==> version and generated files: .github/workflows/lint-whitespace.yml"
+for script in check-base-test.sh check-version.sh; do
+    if [ ! -f ".github/scripts/$script" ]; then
+        printf '%s\n' "  - $script: skipped (not found)"
+    elif out=$(sh ".github/scripts/$script" 2>&1); then
+        printf '%s\n' "  ✓ $script"
+    else
+        printf '%s\n' "$out" "  ✗ $script failed"
+        status=1
+    fi
+done
+for dir in docs pkg/docker; do
+    if ! grep -q '^check:' "$dir/Makefile" 2>/dev/null; then
+        printf '%s\n' "  - make -C $dir check: skipped (no such target)"
+    elif [ "$dir" = docs ] && { ! command -v xsltproc || ! command -v xmllint; } >/dev/null 2>&1; then
+        printf '%s\n' "  - make -C docs check: skipped (needs xsltproc and xmllint)"
+    elif out=$(make -C "$dir" check 2>&1); then
+        printf '%s\n' "  ✓ make -C $dir check"
+    else
+        printf '%s\n' "$out" "  ✗ make -C $dir check failed"
+        status=1
+    fi
+done
 
 echo
 echo "==> shell gate: .github/workflows/lint-shell.yml"

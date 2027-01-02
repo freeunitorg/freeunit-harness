@@ -3,6 +3,7 @@
 Every file in https://github.com/freeunitorg/freeunit that carries the FreeUnit release version, how it
 moves at a release, and what checks it. Audited 2026-10-06 on chore/post-1.37.0 (28f7f102) plus the
 three commits of https://github.com/freeunitorg/freeunit/pull/588 that add the gate and the bump script.
+PR 588 merged on 2026-10-08. The tables were checked again on 2027-01-02 at 57bb4c2, after 1.37.4.
 Sources: the 1.37.0 release commit 61b297ac (38 files), the 1.36.1 bump commits 4484b540 (version),
 bcf560a8 (unitctl crates) and 212ea040 (Dockerfiles), and
 `git grep -nE '1\.37\.0|1\.36\.1|13700|13601'` over the tree.
@@ -30,8 +31,9 @@ https://github.com/freeunitorg/freeunit/pull/588#issuecomment-6021082311.
 | `tools/unitctl/Cargo.lock` (3 entries) | by hand or by cargo | `cargo build --locked` fails when stale (checked: rc 101) | yes | yes |
 | `tools/unitctl/openapi-config.json` `packageVersion` | by hand | openapi-generator, writes the next line | yes | yes |
 | `tools/unitctl/unit-openapi/README.md` "Package version" | generated, committed | readers | yes | yes |
-| `pkg/docker/Dockerfile.*` (30) | `make dockerfiles` | release-docker.yml, security-seccomp.yml, build-local.sh | yes (make -B) | regenerates in a temp copy; stale, missing or extra files fail |
-| `CHANGES` "Changes with FreeUnit X" block | by hand | release notes, unit-docs `source/CHANGES.txt` | no | block exists |
+| `pkg/docker/Dockerfile.*` (33, without the two `builder-*`) | `make dockerfiles` | release-docker.yml, security-seccomp.yml, build-local.sh | yes (make -B) | regenerates in a temp copy; stale, missing or extra files fail |
+| `pkg/docker/local/Dockerfile.{minimal,php-8.5,wasm}` `ARG UNIT_VERSION` | by hand | build-local.sh | yes | yes |
+| `CHANGES` "Changes with FreeUnit X" block | `make -C docs changes` | release notes, unit-docs `source/CHANGES.txt` | no | block exists |
 | `docs/changes.xml` two stanzas `ver="X"` | by hand | deb and rpm changelogs; a missing module stanza fails every module package | no | exactly 2 for NXT_VERSION and for the top CHANGES block |
 | `tools/unitctl/CHANGELOG.md` `## [X]` and `[X]:` link | by hand | unitctl release notes | no | both exist |
 | `SECURITY.md` supported-versions table | by hand, after the tag at 1.37.0 (5c376d26 in PR 588) | users | no | the X.Y.x row says Active |
@@ -70,20 +72,19 @@ workflow passes `build-args: UNIT_VERSION=<tag>`, and the generated files differ
 
 A bump script must never match these. bump-version.sh edits only anchored lines (`^NXT_VERSION=`,
 the `[package]` version, the Cargo.lock line after `name = "<crate>"`), never a bare `s/1.37.0/1.37.1/`.
-The Rust image pin (1.95.0) is a `pin-source` row (template.Dockerfile) plus a `pin` row in each of nine
-other files; the gate checks they agree, and bump-version.sh skips pin rows.
+The Rust pin is a `pin-source` row (`channel` in `rust-toolchain.toml`) plus the `pin` rows of its
+copies; the gate checks they agree, bump-version.sh skips them, and `tools/bump-rust.sh` moves them.
 
-| where | value (2026-10-06) | what it is |
+| where | value (2027-01-02) | what it is |
 |---|---|---|
-| `rust-version` in unitctl crates, `src/otel/Cargo.toml` | 1.95, 1.86, 1.88 | Rust MSRV per crate |
-| `pkg/docker/template.Dockerfile` RUST_VERSION, rustup archive | 1.95.0, 1.27.1 | image toolchain |
-| build-deb.yml `RUST_TOOLCHAIN` | 1.88.0 | deb build toolchain |
+| `rust-version` in every `Cargo.toml` | 1.78 to 1.95 | Rust MSRV per crate |
+| `rust-toolchain.toml` `channel` | 1.101.0 | the Rust release of CI, the images and the deb builds |
+| `pkg/docker/template.Dockerfile` rustup archive | 1.27.1 | the rustup installer of the images |
 | `auto/modules/java` NXT_JAR_VERSION; `pkg/eol.json` jetty and ecj rows | 9.4.58.v20250814, 3.26.0 | bundled Jetty and ECJ |
-| `pkg/contrib/src/wasmtime/version`, `pkg/contrib/src/njs/version` | 48.0.5, 1.0.1 | contrib pins |
+| `pkg/contrib/src/wasmtime/version`, `pkg/contrib/src/njs/version` | 48.0.12, 1.0.2 | contrib pins |
 | `pkg/eol.json` runtimes and os | e.g. PHP 8.3 8.4 8.5 | the Dockerfile variant matrix |
 | `docs/unit-openapi.yaml` `info.version` | 0.2.0 | API spec version |
 | `src/otel`, `src/wasm-wasi-component`, `test/fake_otlp` Cargo.toml | 0.1.0 | internal crates |
 | older blocks of CHANGES, changes.xml, unitctl CHANGELOG, SECURITY.md rows | 1.36.1 and earlier | history |
 | `RELEASE-PROCESS.md` appendix example | 1.36.1 / 13601 | illustration of the file format |
-| `pkg/docker/local/Dockerfile.*` (builder mode) | 1.35.5 | hand-written, stale; build-local.sh seds the -v value in at build time |
 | TODO.md, pkg/community/*.md, workflow comments | 1.35.x | milestones and examples |

@@ -1,6 +1,9 @@
 # Reproducible builds of FreeUnit: findings and plan (2026-10-08)
 
-Plan, not yet started. Every citation is to `freeunitorg/freeunit` `origin/master` at
+Status on 2027-01-02: https://github.com/freeunitorg/freeunit/pull/588 merged on
+2026-10-08, and phase 1 merged on 2026-10-15 in
+https://github.com/freeunitorg/freeunit/pull/626 (its body lists what it
+does not cover). The text below is the plan as it was written. Every citation is to `freeunitorg/freeunit` `origin/master` at
 `856d23b9` (2026-10-08) unless a PR head is named. Check a line with
 `git show origin/master:<path> | sed -n 'Np'` before relying on it.
 
@@ -11,7 +14,7 @@ diff that names only the inputs that are allowed to differ.
 ## 1. Status after PR 588
 
 https://github.com/freeunitorg/freeunit/pull/588 ("chore: post-release housekeeping
-after 1.37.0") is **open, not merged** (head `d53b1037` on 2026-10-08, Codex review
+after 1.37.0") was **open, not merged** when this was written (head `d53b1037` on 2026-10-08, Codex review
 running). It is about the release version, not about bit-for-bit builds. What it does
 that this plan builds on:
 

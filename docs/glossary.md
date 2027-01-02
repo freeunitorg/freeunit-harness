@@ -27,8 +27,8 @@ edge-triggered; code that stops reading without re-arming stalls.
 
 **engine (event engine)** — the readiness abstraction, a vtable in
 `nxt_event_engine.h` implemented per platform (`epoll`, `kqueue`, `eventport`,
-`devpoll`, `poll`, `select`). Each router thread runs one. The server logs which
-one it chose: `using "<name>" event engine`.
+`devpoll`, `poll`, `select`). Each router thread runs one. The first one in
+`nxt_services` (`src/nxt_service.c`) that the build has is the default.
 
 **field (`nxt_http_field_t`)** — one parsed HTTP header. Carries `skip` and
 `hopbyhop` flags that serializers honour; both must be initialized, which is why

@@ -117,8 +117,8 @@ says `include build/Makefile`, else re-run `./configure …` before trusting any
 3.x keeps removed-in-4.0 symbols as deprecated aliases (e.g. `SSL_R_SSLV3_ALERT_*` → 4.0 has
 only `SSL_R_TLS_ALERT_*`), so a local build, `codex review`, and even `-DOPENSSL_NO_DEPRECATED`
 against 3.5 all pass while the 4.0 CI leg fails. For 4.0 claims, the enforcing leg
-(`build-test.yml` `openssl4`, real 4.0.x + `-DOPENSSL_NO_DEPRECATED`) is the only gate that can
-fail; run it before calling a 4.0 PR reviewed. (2026-08-28, PR #213: `nxt_openssl.c:1731-1742`.)
+(`build-test.yml` `hardening-strict-fedora` with gcc, and `nightly.yml` `openssl4`: real 4.0.x +
+`-DOPENSSL_NO_DEPRECATED`) is the only gate that can fail; run it before calling a 4.0 PR reviewed. (2026-08-28, PR #213: `nxt_openssl.c:1731-1742`.)
 
 ## Local `codex`: resume is for follow-up, not for re-review
 

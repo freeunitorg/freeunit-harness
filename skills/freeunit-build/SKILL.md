@@ -39,7 +39,7 @@ harness-managed clone or a `git worktree`.
 
 **The build directory is not a free choice.** `NXT_BUILD_DIR` moves the
 artifacts, but `test/conftest.py` resolves the binary as
-`<source-root>/build/sbin/unitd` (`conftest.py:466`) with no override. Move the
+`<source-root>/build/sbin/unitd` (`conftest.py:686`) with no override. Move the
 build and every pytest run exits with "Could not find unit". Leave it at the
 default.
 
@@ -73,9 +73,10 @@ for what breaks when it does not. It also means reconfiguring the core with
 different flags invalidates modules built against the old ones; rebuild them.
 
 **Compile-clean is not correct, because PR CI does not compile everything.**
-`fuzzing.yml` has its `pull_request:` trigger commented out, so `fuzzing/*.c` is
-never built on a PR. Change a shared function's signature and every PR check can
-pass while the fuzz build breaks. Grep `src/`, `src/test/` **and** `fuzzing/` —
+`fuzzing.yml` has a `paths:` filter, so `fuzzing/*.c` is built only on a PR that
+touches a listed path (`src/nxt_http*`, `src/nxt_conf*`, `auto/**` and others).
+Change a shared function's signature in another file and every PR check can pass
+while the fuzz build breaks. Grep `src/`, `src/test/` **and** `fuzzing/` —
 not just what CI compiles.
 
 ## References

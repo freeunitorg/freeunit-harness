@@ -2,10 +2,10 @@
 
 ## The suite leaks daemons when it dies abnormally
 
-`unit_stop()` escalates to SIGKILL on the *main pid only*, after a fixed grace
-period; router, controller and application workers re-parent to init and
-survive. If pytest itself dies hard, `pytest_sessionfinish` never runs and the
-whole tree is orphaned.
+`unit_stop()` waits `UNIT_TEST_STOP_TIMEOUT` seconds (default 15) after SIGQUIT,
+then stops the whole process group with SIGTERM and SIGKILL (`_reap_group()` in
+`test/conftest.py`), and an `atexit` handler does the same. If pytest itself is
+killed with SIGKILL, none of this runs and the whole tree is orphaned.
 
 Symptoms: the next run fails with a busy port, or a build machine slowly fills
 with `unitd` processes. Run `pgrep -a unitd` before blaming your change — and

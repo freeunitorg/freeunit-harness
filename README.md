@@ -174,7 +174,7 @@ copies a CI job. When that CI job changes, the gate must follow.
 
 | Gate | What it does | CI job it mirrors |
 |---|---|---|
-| G1 | `--hardening=strict` build with gcc and with clang | `hardening-strict` in `.github/workflows/build-test.yml` |
+| G1 | `--hardening=strict` build with gcc and with clang | `hardening-strict-fedora` in `.github/workflows/build-test.yml` and `hardening-strict` in `.github/workflows/nightly.yml` |
 | G2 | a build and a pytest slice, set with `-t` | `.github/workflows/build-test.yml` |
 | G3 | an ASan and UBSan build, `test_static.py`, then a scan of the logs with `.github/scripts/check-sanitizer-reports.sh` | `.github/workflows/sanitize.yml` |
 | G4 | a short libFuzzer run on `fuzz_basic` | `.github/workflows/fuzzing.yml` |
@@ -218,8 +218,8 @@ matches and stale entries both fail. The baseline holds only the by-design sites
 (initialization stores before the object is shared, value-type uses through a private
 local, a global initializer and the next-port-id reset in the child); it was generated
 on freeunit master `4a0271cc5` with `661c0d5ea` (#730, #736, #742, #749 and #752 merged,
-plus the `src/nxt_unit.c` `parked` and `quit_pending` fix), so a checkout without them
-reports the sites they fix, which is correct until they merge. A run takes about 30
+plus the `src/nxt_unit.c` `parked` and `quit_pending` fix), so a checkout from before them
+reports the sites they fix. A run takes about 30
 seconds, most of it the configure. `-g 5,6,8` leaves G7 out on a machine without
 `clang-query`.
 

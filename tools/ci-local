@@ -6,7 +6,7 @@
 #
 #   1. whitespace       lint-whitespace.yml     (git log --check)
 #   2. configure+build  build-test.yml          (unitd, -Werror)
-#   3. C tests          build-test.yml c-tests  (build/tests)
+#   3. C tests          build-test.yml c-tests  (build/tests, unit_*_test)
 #   4. clang-ast        analysis-clang-ast.yml  (convention plugin)
 #   5. pytest           build-test.yml          (the python suite)
 #
@@ -99,7 +99,10 @@ if has_stage 3; then
          && if [ -f .github/scripts/check-test-hooks.sh ]; then
                 sh .github/scripts/check-test-hooks.sh | tail -n 1
             else echo "no hook gate in this tree"; fi \
-         && ./build/tests'
+         && ./build/tests \
+         && for t in unit_close_test unit_port_recv_test unit_msg_test; do
+                if [ -x build/$t ]; then ./build/$t; else echo "no $t in this tree"; fi
+            done'
 fi
 
 if has_stage 4; then

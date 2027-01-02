@@ -103,15 +103,11 @@ The engine is a vtable (`nxt_event_engine.h`): `create`, `free`, `enable`,
 implementing that contract can be an engine, which is how an alternative
 readiness backend can be added without touching call sites.
 
-The server announces its choice at startup:
-
-```
-using "epoll_edge" event engine
-```
-
-Grep for that line when you need to know what a build is actually running —
-guessing from configure flags is how A/B benchmarks end up comparing a build
-against itself.
+The server does not log its choice. `nxt_services` in `src/nxt_service.c` lists the
+engines, and the first one that the build has is the default. Look at the
+`NXT_HAVE_*` lines of `build/include/nxt_auto_config.h` when you need to know what
+a build is actually running — guessing from configure flags is how A/B benchmarks
+end up comparing a build against itself.
 
 **Edge versus level matters.** The default Linux engine is edge-triggered, which
 means a readiness notification is delivered once per transition, not repeatedly

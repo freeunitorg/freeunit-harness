@@ -17,7 +17,7 @@ How FreeUnit works, written against the source tree, and how this harness is run
 | [otel-retry-config-2026-10-07.md](otel-retry-config-2026-10-07.md) | OTLP export retries after PR 577: what controls them, and a non-blocking design |
 | [bug-statistics.md](bug-statistics.md) | counting bug fixes by month, class and component so that another person gets the same numbers: rules, classes, `tools/bug-stats.py`, `tools/bug-history.py`, the 1.37.4 data |
 | [issue-classification.md](issue-classification.md) | classifying an open issue or pull request for `tools/pr-index`: fields, words, evidence, when a second reader is needed |
-| [reproducible-builds-plan-2026-10.md](reproducible-builds-plan-2026-10.md) | reproducible builds of FreeUnit: findings and plan. Plan, 2026-10-08. |
+| [reproducible-builds-plan-2026-10.md](reproducible-builds-plan-2026-10.md) | reproducible builds of FreeUnit: findings and plan, 2026-10-08. Phase 1 is merged. |
 
 ## CI
 
@@ -100,11 +100,12 @@ a citation. If a line reference is stale but the symbol is right, fix the number
 rather than removing the reference.
 
 **Citations here were verified against `freeunitorg/freeunit` `master` at
-`02263309`** (2026-07-27). To re-check them after the tree moves, confirm each
+`02263309`** (2026-07-27), the lines in `http-flow.md` and `php-lifecycle.md` at `57bb4c2`
+(2027-01-02). To re-check them after the tree moves, confirm each
 cited line still contains the symbol it names:
 
 ```bash
-sed -n '608p' src/nxt_http_request.c   # expect nxt_http_request_action
+sed -n '652p' src/nxt_http_request.c   # expect nxt_http_request_action
 ```
 
 Two things this check has already caught, so it is worth actually running:
@@ -117,4 +118,4 @@ Two things this check has already caught, so it is worth actually running:
   send a reader to the wrong function while still looking plausible.
 
 Where a fact spans a few lines, cite the range and quote the part that matters —
-`conftest.py:760-763` survives edits that a single-line citation would not.
+`conftest.py:1063-1064` survives edits that a single-line citation would not.

@@ -24,7 +24,7 @@ UNIT_SRC        ?= $(CURDIR)/src
 
 # NOT a free choice: test/conftest.py resolves unitd as
 #   <source-root>/build/sbin/unitd
-# with no command-line override (conftest.py:466, `builddir =
+# with no command-line override (conftest.py:686, `builddir =
 # f'{option.current_dir}/build'`). So the build must live inside the source
 # tree for `make test` to find it at all. This is also why the harness manages
 # its own checkout by default — an in-tree build is unavoidable, so it should

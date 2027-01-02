@@ -1,6 +1,7 @@
 # Public harness plan
 
-Status: plan, 2026-10-07. Nothing here is done yet. Every count below was taken on
+Status: plan, 2026-10-07. This repository is public now; the text below is the plan as it was
+written, and its phases were not checked again. Every count below was taken on
 2026-10-07 from this repository (23 commits on `master`, 1 on `feat/code-registry`,
 68 tracked files, 18 untracked files that are meant to be committed; `docs/review-pipeline.md`, added later the same day, is classified in the per-file table but not in the counts). Re-run the
 commands in "Verification" before you trust a count.
