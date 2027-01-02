@@ -90,6 +90,22 @@ from a subagent or a bot is a claim; re-run it â€” the negative half above all â
 before it goes into a PR body or an issue comment
 ([`references/bots-and-gh.md`](references/bots-and-gh.md#trusting-a-bot-review)).
 
+## Merge gate
+
+Do not say that a pull request is ready to merge unless `tools/merge-ready <PR>`
+answers YES: CI, Astra and dsh are clean on the same head, and no Codex finding
+is open. WAITING is not ready, and a draft is always WAITING. After you check a
+review against the code, post its line in the comment, above the trailers, with
+the full head and the findings still open:
+
+    Review-gate: dsh <40-hex head> 0/0/1
+
+A finding leaves the count when it is fixed or disproved, and you say how. A
+review that was refused or stopped gets no line. `opus` and `dot` may have a
+line too: nobody has to ask them, but their open findings block. Only the maintainer may accept
+an open finding. After that yes, add `Review-gate-waive: dsh <head> 1 <reason>`.
+The tool's header has the rest.
+
 ## Report
 
 For each finding give the severity, `file:line`, the sequence that reaches it,

@@ -1,0 +1,404 @@
+#!/usr/bin/env python3
+"""merge-ready [options] PR -- may this pull request be offered for merge?
+
+One answer for one head: YES, NO or WAITING. It reads GitHub with gh, uses no
+model and changes nothing.
+
+  CI      every check run and commit status of the head passed or was skipped,
+          and no workflow run of the head is still going
+  astra   a verdict for this head, with no open finding
+  dsh     the same
+  codex   not asked for; an unresolved finding of its summary comment is open.
+          A review that did not run, as at the usage limit, is no finding
+  opus, dot  not asked for; a verdict for this head with an open finding blocks
+
+A draft is WAITING, however clean: its author has not offered it yet. When all
+other rows are OK, mark it ready and run merge-ready again.
+
+A verdict and a waiver are one line each in a comment on the pull request, by a
+login of --trust:
+
+  Review-gate: astra <40-hex head> 0/0/1
+  Review-gate-waive: dsh <40-hex head> 1 goes to 1.38: unitd keeps running
+
+The counts are blockers/important/minor still open after a check against the
+code: a fixed or disproved finding is not counted. The last verdict of a
+reviewer for a head holds. A waiver names how many findings of that verdict
+the maintainer accepts, and why; it must follow the verdict. All agents post
+under the account of the maintainer, so the program cannot tell who wrote a
+waiver: an agent writes one only after the maintainer said yes to it.
+"Review-gate: codex <head> 0/0/0" says that the codex findings were checked.
+A line of --trust that starts with "Review-gate" and cannot be read is named in
+a note, and so is a comment that holds a review of this head without its line.
+
+With --git CLONE a verdict of an older head counts for this one when the change
+against the base branch is the same, apart from line numbers and the changelog
+(CHANGES, docs/changes.xml). CI always has to pass on the head itself. A rebase that
+changes the context of a hunk needs a new review. --git fetches into CLONE and
+keeps the ref refs/merge-ready/base there.
+
+--json prints one document, format fu-merge/1, for other programs:
+
+  {"format": "fu-merge/1", "at": TIME, "prs": [{"pr": "owner/repo#N",
+    "head": SHA, "answer": "YES|NO|WAITING", "notes": [],
+    "checks": [{"id": "ci|astra|dsh|codex|opus|dot|pr", "state": "clean|open|waiting",
+      "text": "...", "head": SHA judged, "carried": false,
+      "open": {"blocker": 0, "important": 0, "minor": 1}, "waived": 0}],
+    "waivers": [{"from": "dsh", "count": 1, "by": LOGIN, "why": "..."}]}]}
+
+"open" and "waived" are there for a review with a verdict; "open" counts what
+the verdict line says, waived ones included. A finding is only a count here.
+
+Exit: 0 YES, 1 NO, 2 WAITING, 3 nothing could be decided (usage, gh, git).
+"""
+import argparse
+import datetime
+import hashlib
+import json
+import re
+import subprocess
+import sys
+
+REPO = "freeunitorg/freeunit"
+REVIEWERS = ("astra", "dsh")
+OPTIONAL = ("opus", "dot")
+# What a rebase may change without a new review.
+SKIP = (":(exclude)CHANGES", ":(exclude)docs/changes.xml")
+# The trailer that each asked reviewer leaves in its review.
+SIGNED = {"astra": re.compile(r"^Reviewed-by: GPT-6\.3-Astra\b", re.M),
+          "dsh": re.compile(r"^Reviewed-by: DeepSeek\b", re.M)}
+EXITS = {"YES": 0, "NO": 1, "WAITING": 2}
+CODEX_LOGIN = "chatgpt-codex-connector[bot]"
+CODEX_STATE = re.compile(r"<!-- codex-review-state:v1 (\{.*?\}) -->")
+VERDICT = re.compile(r"Review-gate: (astra|dsh|codex|opus|dot) ([0-9a-f]{40}) "
+                     r"(\d+)/(\d+)/(\d+)[ \t]*")
+WAIVER = re.compile(r"Review-gate-waive: (astra|dsh|codex|opus|dot) ([0-9a-f]{40}) "
+                    r"(\d+) (\S.*)")
+
+
+class Unknown(Exception):
+    pass
+
+
+def run(cmd):
+    try:
+        done = subprocess.run(cmd, capture_output=True)
+    except OSError as e:
+        raise Unknown(f"{cmd[0]}: {e}")
+    if done.returncode:
+        err = done.stderr.decode(errors="replace").strip()
+        raise Unknown(f"{' '.join(cmd[:3])}: {err}")
+    return done.stdout
+
+
+def api(path):
+    return json.loads(run(["gh", "api", path]))
+
+
+def pages(path, key=None):
+    """All items of a list, page by page (gh --paginate can stop early)."""
+    items, page = [], 1
+    while True:
+        sep = "&" if "?" in path else "?"
+        got = api(f"{path}{sep}per_page=100&page={page}")
+        if key:
+            got = got[key]
+        items += got
+        if len(got) < 100:
+            return items
+        page += 1
+
+
+def fetch(repo, number):
+    base = f"repos/{repo}"
+    pr = api(f"{base}/pulls/{number}")
+    head = pr["head"]["sha"]
+    return {
+        "pr": pr,
+        "checks": pages(f"{base}/commits/{head}/check-runs", "check_runs"),
+        "statuses": api(f"{base}/commits/{head}/status?per_page=100")["statuses"],
+        "runs": pages(f"{base}/actions/runs?head_sha={head}", "workflow_runs"),
+        "comments": pages(f"{base}/issues/{number}/comments"),
+        "inline": pages(f"{base}/pulls/{number}/comments"),
+    }
+
+
+def ci_state(data):
+    bad, open_, passed, skipped = [], [], 0, 0
+    green = {c["name"] for c in data["checks"] if c["conclusion"] == "success"}
+    for check in data["checks"]:
+        result = check["conclusion"]
+        if check["status"] != "completed":
+            open_.append(check["name"])
+        elif result == "success":
+            passed += 1
+        elif result == "skipped":
+            skipped += 1
+        elif result == "cancelled" and check["name"] in green:
+            # A run of the same head that a newer one replaced.
+            skipped += 1
+        else:
+            bad.append(f"{check['name']} ({result})")
+    for status in data["statuses"]:
+        if status["state"] == "pending":
+            open_.append(status["context"])
+        elif status["state"] != "success":
+            bad.append(f"{status['context']} ({status['state']})")
+    open_ += [r["name"] for r in data["runs"] if r["status"] != "completed"]
+    if bad:
+        return "NO", "failed: " + ", ".join(sorted(set(bad))[:5])
+    if open_:
+        return "WAITING", f"{len(set(open_))} still running"
+    if not passed:
+        return "WAITING", "no check has passed on this head"
+    return "OK", f"{passed} passed, {skipped} skipped"
+
+
+def marks(comments, trust):
+    """The verdict and waiver lines of the trusted comments, oldest first."""
+    found = []
+    for comment in sorted(comments, key=lambda c: c["created_at"]):
+        if comment["user"]["login"] not in trust:
+            continue
+        fenced = False
+        for line in (comment["body"] or "").splitlines():
+            if line.lstrip().startswith("```"):
+                fenced = not fenced
+            if fenced:
+                continue
+            m = VERDICT.fullmatch(line)
+            if m:
+                counts = tuple(int(n) for n in m.group(3, 4, 5))
+                found.append(("verdict", m.group(1), m.group(2), counts,
+                              comment["user"]["login"]))
+                continue
+            m = WAIVER.fullmatch(line.rstrip())
+            if m:
+                found.append(("waiver", m.group(1), m.group(2),
+                              (int(m.group(3)), m.group(4)),
+                              comment["user"]["login"]))
+    return found
+
+
+def unread(data, found, trust):
+    """Notes on comments that were meant for the gate and do not count."""
+    head, notes = data["pr"]["head"]["sha"], []
+    for comment in data["comments"]:
+        if comment["user"]["login"] not in trust:
+            continue
+        body, url = comment["body"] or "", comment.get("html_url", "a comment")
+        fenced = False
+        for line in body.splitlines():
+            if line.lstrip().startswith("```"):
+                fenced = not fenced
+            if (not fenced and line.startswith("Review-gate")
+                    and not VERDICT.fullmatch(line)
+                    and not WAIVER.fullmatch(line.rstrip())):
+                notes.append(f"cannot read {line[:60]!r} in {url}")
+        for who in REVIEWERS:
+            if (SIGNED[who].search(body) and head[:8] in body
+                    and not verdict_for(found, who, head)):
+                notes.append(f"a {who} review of this head has no Review-gate "
+                             f"line: {url}")
+    return notes
+
+
+def verdict_for(found, reviewer, sha):
+    """(counts, waivers) of the last verdict for sha, or None."""
+    counts, waivers = None, []
+    for kind, who, head, value, login in found:
+        if who != reviewer or head != sha:
+            continue
+        if kind == "verdict":
+            counts, waivers = value, []
+        elif counts is not None:
+            waivers.append({"from": who, "count": value[0], "by": login,
+                            "why": value[1]})
+    return None if counts is None else (counts, waivers)
+
+
+def review_state(found, reviewer, head, same_code):
+    got, source = verdict_for(found, reviewer, head), head
+    if got is None:
+        older = [h for k, who, h, _, _ in found
+                 if k == "verdict" and who == reviewer and h != head]
+        # Only the newest reviewed head with this code: an older clean verdict
+        # does not outlive a later one with findings.
+        for sha in reversed(older):
+            if same_code(sha):
+                got, source = verdict_for(found, reviewer, sha), sha
+                break
+    if got is None:
+        return "WAITING", "no verdict for this head", {}
+    counts, waivers = got
+    waived = sum(w["count"] for w in waivers)
+    text = "/".join(str(n) for n in counts)
+    if waived:
+        text += f", {waived} waived"
+    if source != head:
+        text += f", carried from {source[:10]}"
+    info = {"head": source, "carried": source != head,
+            "open": dict(zip(("blocker", "important", "minor"), counts)),
+            "waived": waived, "waivers": waivers}
+    return ("OK" if sum(counts) <= waived else "NO"), text, info
+
+
+def codex_state(data, found, head):
+    checked = verdict_for(found, "codex", head)
+    if checked:
+        return review_state(found, "codex", head, lambda sha: False)
+    state = None
+    for comment in data["comments"]:
+        if comment["user"]["login"] != CODEX_LOGIN:
+            continue
+        m = CODEX_STATE.search(comment["body"] or "")
+        if m:
+            try:
+                state = json.loads(m.group(1)).get("code_review") or state
+            except ValueError:
+                return "NO", "its summary comment cannot be read", {}
+    if not state:
+        return "OK", "no review", {}
+    seen = (state.get("commit_sha") or "")[:10]
+    if state.get("status") == "failed":
+        # Its flags say "unresolved findings" then, whatever it found before.
+        # Findings are inline comments, so those of an earlier run show there.
+        inline = sum(c["user"]["login"] == CODEX_LOGIN for c in data["inline"])
+        if inline:
+            return "NO", (f"its review of {seen} did not run, and {inline} earlier "
+                          "inline comments need a check"), {}
+        return "OK", f"its review of {seen} did not run", {}
+    if state.get("has_unresolved_findings"):
+        return "NO", "unresolved findings", {}
+    text = "no unresolved finding"
+    return "OK", text if head.startswith(seen) else f"{text}, read {seen}", {}
+
+
+def decide(data, trust, same_code=lambda sha: False):
+    """(answer, rows, notes) from what fetch() returned."""
+    pr = data["pr"]
+    head = pr["head"]["sha"]
+    found = marks(data["comments"], trust)
+    rows = [("ci",) + ci_state(data) + ({},)]
+    rows += [(r,) + review_state(found, r, head, same_code) for r in REVIEWERS]
+    rows.append(("codex",) + codex_state(data, found, head))
+    rows += [(r,) + review_state(found, r, head, lambda sha: False)
+             for r in OPTIONAL if verdict_for(found, r, head)]
+    if pr["state"] != "open":
+        rows.append(("pr", "NO", "merged" if pr.get("merged_at") else "closed", {}))
+    elif pr["mergeable"] is False:
+        rows.append(("pr", "NO", "conflicts with " + pr["base"]["ref"], {}))
+    elif pr["mergeable"] is None:
+        rows.append(("pr", "WAITING", "GitHub has not computed mergeability", {}))
+    elif pr.get("draft"):
+        rows.append(("pr", "WAITING", "a draft, not offered for merge", {}))
+    states = {row[1] for row in rows}
+    answer = ("NO" if "NO" in states
+              else "WAITING" if "WAITING" in states else "YES")
+    return answer, rows, unread(data, found, trust)
+
+
+def code_compare(clone, repo, base_ref, head):
+    """A function: has an older head the same code change as head?"""
+    git = ["git", "-C", clone]
+    url = f"https://github.com/{repo}"
+    base_name = "refs/merge-ready/base"
+    run(git + ["fetch", "-q", url, f"+refs/heads/{base_ref}:{base_name}", head])
+
+    def same(sha):
+        try:
+            run(git + ["fetch", "-q", url, sha])
+            return change(clone, base_name, sha) == change(clone, base_name, head)
+        except Unknown as e:
+            print(f"merge-ready: not carried from {sha[:10]}: {e}", file=sys.stderr)
+            return False
+
+    return same
+
+
+def change(clone, base_name, sha):
+    """The digest of what sha changes against its base branch."""
+    git = ["git", "-C", clone]
+    base = run(git + ["merge-base", base_name, sha]).decode().strip()
+    return digest(run(git + ["diff", "--no-color", "--no-ext-diff",
+                             "--no-textconv", "--binary", "--full-index",
+                             "--no-renames", base, sha, "--", ".", *SKIP]))
+
+
+def digest(diff):
+    """A diff without what a rebase changes: blob names and line numbers."""
+    lines, text = [], True
+    for line in diff.split(b"\n"):
+        if line.startswith(b"diff --git "):
+            text = True
+        elif line.startswith(b"GIT binary patch"):
+            text = False
+        if text and line.startswith(b"index "):
+            continue
+        lines.append(re.sub(rb"^@@ .*", b"@@", line))
+    return hashlib.sha256(b"\n".join(lines)).hexdigest()
+
+
+def record(repo, number, head, answer, rows, notes):
+    """One entry of "prs" in the fu-merge/1 document."""
+    names = {"OK": "clean", "NO": "open", "WAITING": "waiting"}
+    checks, waivers = [], []
+    for name, state, text, info in rows:
+        check = {"id": name, "state": names[state], "text": text,
+                 "head": head, "carried": False}
+        check.update(info)
+        waivers += check.pop("waivers", [])
+        checks.append(check)
+    return {"pr": f"{repo}#{number}", "head": head, "answer": answer,
+            "notes": notes, "checks": checks, "waivers": waivers}
+
+
+class Parser(argparse.ArgumentParser):
+    def error(self, message):
+        self.print_usage(sys.stderr)
+        self.exit(3, f"{self.prog}: {message}\n")
+
+
+def main(argv=None):
+    parser = Parser(prog="merge-ready", description=__doc__,
+                    formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("pr", type=int, help="number of the pull request")
+    parser.add_argument("--repo", default=REPO, help=f"default {REPO}")
+    parser.add_argument("--trust", action="append",
+                        help="login whose lines count (default andypost; repeatable)")
+    parser.add_argument("--git", metavar="CLONE",
+                        help="carry a verdict over a head with the same code")
+    parser.add_argument("--json", action="store_true",
+                        help="print the fu-merge/1 document")
+    args = parser.parse_args(argv)
+    try:
+        data = fetch(args.repo, args.pr)
+        pr = data["pr"]
+        head = pr["head"]["sha"]
+        same = lambda sha: False
+        if args.git:
+            same = code_compare(args.git, args.repo, pr["base"]["ref"], head)
+        answer, rows, notes = decide(data, set(args.trust or ["andypost"]), same)
+        if api(f"repos/{args.repo}/pulls/{args.pr}")["head"]["sha"] != head:
+            answer, notes = "WAITING", notes + ["the head moved during the check"]
+    except (Unknown, KeyError, ValueError) as e:
+        print(f"merge-ready: {e}", file=sys.stderr)
+        return 3
+    if args.json:
+        now = datetime.datetime.now(datetime.timezone.utc)
+        print(json.dumps({"format": "fu-merge/1",
+                          "at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                          "prs": [record(args.repo, args.pr, head, answer, rows,
+                                         notes)]}, indent=1))
+        return EXITS[answer]
+    print(f"{args.repo}#{args.pr} head {head}")
+    for name, state, text, _ in rows:
+        print(f"  {name:6} {state:8} {text}")
+    for note in notes:
+        print(f"  note: {note}")
+    print(answer)
+    return EXITS[answer]
+
+
+if __name__ == "__main__":
+    sys.exit(main())
