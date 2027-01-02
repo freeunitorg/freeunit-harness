@@ -160,6 +160,12 @@ nothing and hide a failure. A pointer call can list too many functions, or miss 
 calls with no known target are listed at the end. Language modules are not indexed.
 It says nothing about threads or about who frees an object.
 
+### Merge gate
+
+`tools/merge-ready <PR>` answers YES, NO or WAITING for the head of a FreeUnit pull request: CI green,
+an Astra and a dsh verdict with no open finding, and no open finding of Codex, Opus or Dot. It reads GitHub with `gh`, uses no
+model and changes nothing there. Its header gives the comment lines it reads.
+
 ### Local gates before a push
 
 `tools/gates/run-gates` runs eight gates against a FreeUnit checkout. Each gate prints
