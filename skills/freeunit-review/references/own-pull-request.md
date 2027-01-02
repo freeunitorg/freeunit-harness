@@ -15,6 +15,13 @@ Nothing in CI checks the commit subject, so that one is on you.
 judged harmless under some earlier operation
 ([`bots-and-gh.md`](bots-and-gh.md#commands)).
 
+**A fix of our own defect** carries `Fixes: <sha>` (the commit that brought
+the defect) in its trailer block. `tools/regressions.py fixes -s <checkout>
+origin/master..HEAD` checks the sha and prints a line for
+`docs/regressions.tsv`, the journal of defects our own changes introduced.
+Name in `guard` the check that now catches that kind of defect. Only a fixed,
+public defect goes into the journal, and it does not say who wrote the change.
+
 **Trailers:** `Co-Authored-By` for the model that wrote the code; `Reviewed-by`
 only for a model whose finding changed the commit. Canonical spellings live in
 `tools/reviewers.txt`; run `tools/check-trailers.py <commit>` before you push and
