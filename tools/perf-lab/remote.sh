@@ -269,14 +269,19 @@ if [ "$GOVERNOR" = require-performance ]; then
     CPU_PIN=/usr/local/sbin/fu-cpu-pin
     [ -x "$CPU_PIN" ] || fail "cpu-pin helper not installed; as root: install -o root -g root -m 755 $LAB/cpu-pin.sh $CPU_PIN"
     cmp -s "$LAB/cpu-pin.sh" "$CPU_PIN" || fail "$CPU_PIN is not the cpu-pin.sh of this harness; install it again"
-    if ! pc=$(sudo -n "$CPU_PIN" --check 2>&1); then
-        fail "GOVERNOR=require-performance: $pc; the sudo rule is: $(id -un) ALL=(root) NOPASSWD: $CPU_PIN, $CPU_PIN --check"
-    fi
+    PRIV="" pc=""
+    for p in sudo doas; do
+        command -v "$p" >/dev/null 2>&1 || continue
+        if pe=$("$p" -n "$CPU_PIN" --check 2>&1); then PRIV=$p; break; fi
+        pc="$pc $p: $pe;"
+    done
+    [ -n "$PRIV" ] || fail "GOVERNOR=require-performance:${pc:- no sudo or doas;} allow $CPU_PIN for $(id -un), see docs/perf/perf-lab.md"
     PIN_FIFO=$RUN/cpu-pin.fifo
     rm -f "$PIN_FIFO"
     mkfifo "$PIN_FIFO" || fail "cannot create cpu-pin fifo"
-    # shellcheck disable=SC2024  # the log is ours; only the helper runs as root
-    sudo -n "$CPU_PIN" < "$PIN_FIFO" > "$RUN/cpu-pin.log" 2>&1 &
+    # doas execs the helper, and we cannot signal a root process: the subshell
+    # stays ours, so that kill -0 and wait work with sudo and with doas.
+    ( "$PRIV" -n "$CPU_PIN"; exit $? ) < "$PIN_FIFO" > "$RUN/cpu-pin.log" 2>&1 &
     PIN_PID=$!
     exec 8>"$PIN_FIFO" || fail "cannot open cpu-pin fifo"
     pi=0
@@ -346,7 +351,7 @@ docker run --rm --name "$CONTAINER" --cap-add PERFMON --cap-add SYS_PTRACE \
     -e SERVER_CPUS="$SERVER_CPUS" -e LOAD_CPUS="$LOAD_CPUS" -e DB_CPUS="${DB_CPUS:-}" \
     -e REV_A="$REV_A" -e REV_B="$REV_B" \
     --entrypoint sh "$LAB_IMAGE" -c "sh /lab/cells.sh; s=\$?; chown $(id -u):$(id -g) /out/results.tsv; exit \$s" \
-    > "$RUN/cells.log" 2>&1 || { tail -20 "$RUN/cells.log"; fail "cells failed, see cells.log"; }
+    > "$RUN/cells.log" 2>&1 8>&- || { tail -20 "$RUN/cells.log"; fail "cells failed, see cells.log"; }
 CONTAINER=""
 cat "$RUN/sizes.tsv" >> "$RUN/results.tsv"
 printf '%s\n' "ended=$(date -Is)" >> "$RUN/meta.txt"

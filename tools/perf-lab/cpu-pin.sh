@@ -2,8 +2,9 @@
 # cpu-pin.sh -- save, set and restore the CPU power settings for a perf job.
 # Runs as root on the perf host, from a copy that only root can write:
 #   install -o root -g root -m 755 cpu-pin.sh /usr/local/sbin/fu-cpu-pin
-# Never allow it through sudo at a path that the SSH user can write.
+# Never allow it through sudo or doas at a path that the SSH user can write.
 # no_turbo exists only with intel_pstate; elsewhere the governor alone is pinned.
+# Rules for both: docs/perf/perf-lab.md.
 #   sudo -n cpu-pin.sh --check   check root and sysfs paths, change nothing
 #   sudo -n cpu-pin.sh           save, set performance/no_turbo=1, print
 #                                "ready", wait for EOF on stdin, then restore
@@ -37,6 +38,7 @@ RESTORE_FAILED=0
 restore() {
     [ "$RESTORED" = 1 ] && return 0
     RESTORED=1
+    trap '' HUP INT QUIT TERM  # a second signal must not cut the restore short
     if [ -d "$STATE/cpu" ]; then
         for p in "$STATE"/cpu/*.path; do
             [ -f "$p" ] || continue
