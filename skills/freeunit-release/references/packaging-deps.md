@@ -20,12 +20,11 @@ p.sort(key=lambda x:[int(n) for n in x['rust_version'].split('.')]); \
 print('\n'.join(f\"{x['name']} {x['version']} -> {x['rust_version']}\" for x in p[-5:]))"
 ```
 
-**The floor is per-crate, and `src/otel` is not the highest one.** Measured
-2026-08-29 with the command above: `src/otel` = **1.88** (`tonic` 0.14.6, 134
-locked crates), `tools/unitctl` = **1.95** (`sysinfo` 0.39.6, 254 locked
-crates). They diverge because nothing builds both — the packaged daemon
+**The floor is per-crate, and `src/otel` is not the highest one.** On
+2027-01-02: `src/otel` = **1.88** (`tonic` 0.14.10), `tools/unitctl` = **1.95**
+(`sysinfo` 0.40.5). They diverge because nothing builds both — the packaged daemon
 (Docker images, `.deb`) never compiles `unitctl`, which is built only by
-`.github/workflows/unitctl.yml` on floating `rustup update stable`. So a
+`.github/workflows/unitctl.yml`. So a
 toolchain pin chosen for the daemon says nothing about whether `unitctl`
 still compiles; check each crate separately.
 
@@ -42,7 +41,7 @@ Two ways to fix it, in order of preference:
 1. Install a current toolchain via `rustup` in the build environment instead
    of relying on the distro's `rustc` package. This is what the repo already
    does for `.deb`s (`.github/workflows/build-deb.yml` and
-   `pkg/deb/build-local.sh` both pin `RUST_TOOLCHAIN`).
+   `pkg/deb/build-local.sh` both read the release from `rust-toolchain.toml`).
 2. `cargo update tonic --precise <an older, compatible version>` — changes
    `Cargo.lock`, needs review before landing.
 
@@ -92,9 +91,9 @@ rg -n 'rust-version|MSRV|rustc [0-9]|RUST_VERSION|RUST_TOOLCHAIN' \
    "$UNIT_SRC"/{src/otel,tools/unitctl,pkg,.github,auto,EOL.md,docs} --glob '!*.lock'
 ```
 
-Then refresh the table above and confirm the repo's pins (Docker
-`RUST_VERSION`, `build-deb.yml` `RUST_TOOLCHAIN`) are still ≥ the lock's floor
-and ≤ what CI can install.
+Then refresh the table above. The server repo has one pin, `channel` in
+`rust-toolchain.toml` (1.101.0 on 2027-01-02); `tools/bump-rust.sh X.Y.Z` moves it and
+its copies, and `.github/scripts/check-version.sh` checks that they agree.
 
 ## Runtime package dependencies
 
@@ -155,50 +154,23 @@ checking the lint's introduction version first. The default assumption should be
 "pre-existing debt, newly measured", because that is what it has been every time
 so far.
 
-## What floats on `stable`, and therefore moved by itself
+## One Rust release, and what still floats
 
-Most Rust in this repo is pinned; these are the places that are not, and that
-silently pick up each new stable. Re-read this list on every Rust release —
-file paths are stable, line numbers are not.
+Since `82c5c83` (2026-12-31) `rust-toolchain.toml` in the root of the server repo names
+the one Rust release. CI installs it with `rustup toolchain install`, the `.deb` builds
+and the Docker images read it, and rustup obeys it for every `cargo` run inside the
+tree. These places do not name it:
 
 | Floats | Where | What it builds |
 |---|---|---|
-| `channel = "stable"` | `test/fake_otlp/rust-toolchain.toml`, `test/fake_upstream/rust-toolchain.toml` | test harness binaries, built by the `unit`/`python` matrix legs |
-| `rustup update stable` | `.github/workflows/unitctl.yml` (two jobs: test, and the release build) | the shipped `unitctl` binaries |
-| `rustup toolchain install stable` | `.github/workflows/build-test.yml` (unit/python legs) | fake_otlp / fake_upstream |
-| bare `curl sh.rustup.rs \| sh -s -- -y`, no `--default-toolchain` | `build-test.yml`, wasm-wasi-component leg | the wasm component |
-| ambient runner toolchain, no install step at all | `build-test.yml` main `--otel` build; `eol-check.yml` | **the otel crate on every matrix leg** — the primary CI signal |
+| `rustup update stable` | `.github/workflows/unitctl.yml`, `audit.yml` | installs stable; `cargo` in the tree should still use the pin (read from the files, not run) |
+| bare `curl sh.rustup.rs \| sh -s -- -y`, no `--default-toolchain` | `build-test.yml`, wasm-wasi-component leg | the wasm component; same remark |
 | `FROM rust:slim-trixie` | `tools/unitctl/Dockerfile` | not wired into CI; a local packaging landmine |
 
-The last row of the pinned side is worth knowing too: the `.deb` builds pin
-`RUST_TOOLCHAIN` at exactly `1.88.0`, which **is** otel's floor — zero headroom.
-Any dependency bump that moves the floor breaks `.deb` CI with no earlier
-warning. Raising that pin to match the Docker `RUST_VERSION` is cheap insurance.
+## Every crate declares `rust-version`
 
-## Tagging a release compiles unitctl with whatever stable ships that day
-
-`.github/workflows/unitctl.yml` triggers on `push:` `tags: '[0-9]+.[0-9]+.[0-9]+'`,
-and its toolchain step is `rustup update stable`. So **the act of pushing the
-release tag builds and publishes the release `unitctl` binaries on the current
-stable compiler**, whatever that happens to be that morning — not on any pinned
-version, and not on anything CI exercised beforehand.
-
-This is benign as long as stable ≥ the unitctl workspace's floor, which it has
-always been. It is listed here because it is the one place the tag itself pulls
-in a new compiler, so a Rust release landing shortly before a tag deserves one
-compile check of that workspace before pushing the tag, not after.
-
-## No crate declares `rust-version`, so no floor is enforced
-
-All nine `Cargo.toml` files in the repo declare `edition` and none declare
-`rust-version` (`tools/unitctl/unit-openapi` is edition 2018; every other crate
-is 2021). Every MSRV floor is therefore a derived property of `Cargo.lock` —
-discoverable only by the `cargo metadata` walk above — and nothing fails loudly
-when one moves. Adding `rust-version` to `src/otel` and to the `tools/unitctl`
-workspace would make cargo itself refuse a too-old toolchain with a clear
-message instead of a confusing mid-dependency compile error.
-
-Related: no build anywhere — CI, Docker, or packaging — passes `--locked` or
-`--frozen`. The checked-in lockfiles do pin the graph in practice, but nothing
-enforces it, so a `Cargo.toml` edit unmatched by a lock update will re-resolve
-freely against the ambient toolchain.
+Each `Cargo.toml` has a `rust-version`: 1.88 in `src/otel`, 1.95 in
+`src/wasm-wasi-component`, `unitctl` and `unit-client-rs`, 1.86 in `unit-openapi`. `.github/workflows/rust-version.yml`
+checks the floors. The `--otel` build (`RUST_LOCKED` in `auto/make`), the
+wasm-wasi-component module and `tools/unitctl/GNUmakefile` pass `--locked`, so a
+`Cargo.toml` edit without a lock update fails.

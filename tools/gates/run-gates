@@ -5,7 +5,8 @@
 # is not zero when a gate failed.  The logs go to a new directory under
 # $TMPDIR (or /tmp) for each run.
 #
-#   G1  --hardening=strict build, gcc and clang   build-test.yml hardening-strict
+#   G1  --hardening=strict build, gcc and clang   build-test.yml hardening-strict-fedora,
+#                                                 nightly.yml hardening-strict
 #   G2  build and a pytest slice (-t)             build-test.yml
 #   G3  ASan+UBSan build and test_static.py       sanitize.yml
 #   G4  short fuzz run                            fuzzing.yml

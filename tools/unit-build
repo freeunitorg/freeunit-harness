@@ -6,8 +6,8 @@
 #   most of this work happens on. /tmp there is a 7 GB tmpfs, so build temps
 #   cost RAM; a Rust link inside an --otel build has exhausted it and taken the
 #   shell down with it, killing four agents whose only symptom was a stall. The
-#   test suite adds a second problem: it wildcard-binds *:8080 with no --port
-#   option, and that port is occupied on every host we use.
+#   test suite adds a second problem: it wildcard-binds *:8080 unless --port
+#   moves it, and that port is occupied on every host we use.
 #
 #   So the same three commands have to be spelled differently depending on
 #   where they run, and getting one of the spellings wrong fails quietly:

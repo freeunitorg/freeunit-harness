@@ -15,11 +15,9 @@ where the two diverge or where the doc is silent.
 ## Pre-cut checklist
 
 - Confirm the version number by reading `git tag -l`, not the branch name. A
-  branch called `pre-1.35.6` shipped as `1.36.0` — `RELEASE-PROCESS.md`'s own
-  appendix example (`NXT_VERSION=1.36.0`) has to be updated on every cut too
-  (`7c74a915` touched it as a drive-by).
-- Run the consistency check `RELEASE-PROCESS.md` gives before touching
-  anything:
+  branch called `pre-1.35.6` shipped as `1.36.0`.
+- Run `.github/scripts/check-version.sh` (the consistency check that
+  `RELEASE-PROCESS.md` gives) before touching anything. A quick look by hand:
   ```
   grep -nE 'NXT_VERSION=|NXT_VERNUM=' version
   grep -m1 'Changes with FreeUnit' CHANGES
@@ -29,7 +27,7 @@ where the two diverge or where the doc is silent.
 - **Run the example checker** before touching `docs/unit-openapi.yaml`:
   `tools/openapi-example-check.py --repo src`. It validates every committed
   example against the schema it's attached to. The 7 known `/config`
-  failures (mime-types `location` example under a string-only schema) are
+  failures (examples of applications and of the compression settings) are
   pre-existing — anything else in the FAIL list is new and blocks the cut.
   Add `--required-hints` to also flag property descriptions implying
   always-present wording ("always present", "is always", "every response",
@@ -37,17 +35,21 @@ where the two diverge or where the doc is silent.
   turns a hit into a failure). Needs PyYAML + jsonschema (`python3 -c
   'import yaml, jsonschema'`; if missing, `uv pip install pyyaml
   jsonschema`).
-- **Diff `CHANGES` against a freshly generated one before trusting either.**
-  `CHANGES` is supposed to be *generated from* `docs/changes.xml`, but it has
-  been hand-edited directly at least twice: `77c3eaaf` (1.35.6 hardening
-  bullets) and `2ab11653` (a 1.36.0 wording tweak — "note control-socket perms
-  are defense-in-depth"). Neither touched `docs/changes.xml`. The result: as
-  of the 1.36.0 tag, the isolation-hardening bugfix bullet exists in `CHANGES`
-  in wording that **does not appear anywhere in `docs/changes.xml`** — running
-  `make -C docs changes` today would silently drop it. Check before you rely
-  on either file as the source of truth.
+- **Edit `docs/changes.xml`, never `CHANGES`.** `make -C docs changes` generates
+  `CHANGES`, and the CI job "Check the generated files" (`make -C docs check` in
+  `lint-whitespace.yml`) fails when the two differ. Before that gate `CHANGES`
+  was edited by hand at least twice (`77c3eaaf`, `2ab11653`).
 
 ## The cut sequence
+
+**Now (1.37.4):** `tools/bump-version.sh X.Y.Z` sets the version in every file of
+`.github/scripts/version-sites` and regenerates the Dockerfiles. Then edit
+`docs/changes.xml` and `tools/unitctl/CHANGELOG.md` (and `SECURITY.md` for a new
+minor), run `make -C docs changes` and `.github/scripts/check-version.sh`. 1.37.4
+did this in one commit, `2e626996a` "release: prepare 1.37.4", on branch `1.37`; the
+date followed in `f57ad67e`, which has the tag. `master` then got the changelog and
+the version in `54763e3`. The two older cuts below show the same file set, made by
+hand.
 
 Both cuts touch the same file set, but the two branches order and group the
 commits differently — match whichever pattern the target branch already uses
@@ -75,7 +77,7 @@ rather than inventing a third.
    ```
    (`make dockerfiles` invokes the `Dockerfile.%` rule, which `sed`s
    `@@VERSION@@` etc. from `template.Dockerfile`; see
-   `pkg/docker/Makefile:108-121`.)
+   the `Dockerfile.%` rule of `pkg/docker/Makefile`.)
 
 Everything after that on the 1.36.0 branch (`7bb33ea8`, `2ab11653`,
 `7eb0f960`, `62745d9f`, `dea537f8`) was CI fixups and a changelog wording
@@ -104,7 +106,7 @@ after the initial bump**, as review comments land.
    ```
    This is the one place in either branch's history where the exact
    generation command is spelled out in a commit message — it matches
-   `RELEASE-PROCESS.md`'s own instructions and `docs/Makefile:25-41`
+   `RELEASE-PROCESS.md`'s instructions of that time and `docs/Makefile`
    (`$(DEST)/CHANGES` target: `xmllint --noout --valid changes.xml` then
    `xsltproc --stringparam format generic ... -o $@ changes.xslt changes.xml`).
 
@@ -151,20 +153,20 @@ before reporting a discrepancy — see the [verify skill](../../freeunit-verify/
 | `.github/workflows/release-docker.yml` | `[0-9]+.[0-9]+.[0-9]+` (push) | Builds the `pkg/docker/Dockerfile.<variant>` matrix (variants from `pkg/eol.json`), pushes `amd64`+`arm64` to both `ghcr.io/freeunitorg/freeunit` and `docker.io/freeunitorg/freeunit`. Fixed by `53e781ec`/`d779cb00` (`fix(ci): restrict docker build trigger to semver tags`) after an unpinned `'*'` trigger picked up `unitctl/*` tags and broke the checkout. |
 | `.github/workflows/build-deb.yml` | `[0-9]+.[0-9]+.[0-9]+` and `[0-9]+.[0-9]+.[0-9]+-build[0-9]+` (push) | Builds Debian trixie `.deb`s, then its `release` job (`if: startsWith(github.ref, 'refs/tags/')`) computes `SHA256SUMS` and attaches the `.deb`s + `SHA256SUMS` to the GitHub Release via `softprops/action-gh-release`. |
 | `.github/workflows/unitctl.yml` | `[0-9]+.[0-9]+.[0-9]+` (push, also `master`) | Builds `unitctl` for linux/macOS, then (`if: startsWith(github.ref, 'refs/tags/')`) creates a **separate** GitHub Release tagged `unitctl/<ref_name>` — not the daemon's tag. Isolated from the daemon release by `bf3f716e`/`42de500a` (`fix(ci): isolate unitctl releases under their own tag`, #69) after `allowUpdates: true` on the shared tag let a unitctl release overwrite the main release body. |
+| `.github/workflows/release-source.yml` | `[0-9]+.[0-9]+.[0-9]+` (push, also by hand) | Runs `make -C pkg dist` and attaches `unit-X.Y.Z.tar.gz` with its sha512 and sha256 to the GitHub Release, then attests the tarball. |
 
-So one `git tag -a 1.36.0 && git push` fans out to three workflows and one
+So one `git tag -a 1.36.0 && git push` fans out to four workflows and one
 extra CI-created tag (`unitctl/1.36.0`) — you never push that second tag
 yourself.
 
 ## CHANGES generation
 
 ```
-cd docs
-make changes         # -> ../build/CHANGES
-mv ../build/CHANGES ../CHANGES   # or: make -C docs changes && mv build/CHANGES .
+make -C docs changes   # writes build/CHANGES and copies it over CHANGES
+make -C docs check     # what CI runs: fails when the two differ
 ```
 
-Requires `xmllint` and `xsltproc` (`docs/Makefile:36-41`, using
+Requires `xmllint` and `xsltproc` (`docs/Makefile`, using
 `docs/changes.xslt`, itself generated from `changes.xsls` via `xslscript.pl`).
 **`xsltproc` is not installed on this dev machine** (`command -v xsltproc`
 exits 1) — you cannot run this step here without installing it first.
@@ -231,9 +233,10 @@ missing version would generate.
   the moment a fixed version exists — see SKILL.md's existing note. 1.36.0
   shipped with `GHSA-768w-qrh2-jjvh` and `GHSA-g6v8-r577-76jm` referenced
   directly in the release body.
-- **`SECURITY.md` supported-versions matrix.** Updated *after* the tag, as its
-  own chore commit — `349fde84` "chore(security): supported-versions matrix
-  for 1.36.0" touched only `SECURITY.md`, marking the new line Active and
+- **`SECURITY.md` supported-versions matrix.** Now part of the release commit of a
+  new minor; a patch release needs no change (`RELEASE-PROCESS.md`). At 1.36.0 it
+  was updated *after* the tag, as its own chore commit — `349fde84`
+  "chore(security): supported-versions matrix for 1.36.0" touched only `SECURITY.md`, marking the new line Active and
   retiring the one it superseded (not a subset relationship — the advisories
   in that commit backported to `1.34.x` LTS, not `1.35.x`, so `1.35.x` went
   straight to EOL).
@@ -256,12 +259,13 @@ missing version would generate.
   and released under its own tag, on its own schedule — see the LTS-style
   sequence above. It is not a merge of `master`; it's a separate cut with its
   own review.
-- `RELEASE-PROCESS.md`'s own "Tarball" (`pkg/ && make dist`, then an rsync
-  to the download server) and "Docs" (copy `CHANGES` into the
-  `unit-docs` repo as `source/CHANGES.txt`) sections describe manual,
-  pre-fork-era steps. Nothing in `.github/workflows/` references
-  `freeunit.org/download` or a docs-repo sync — treat these two sections as
-  unverified for the current fork rather than as confirmed practice.
+- **Source tarball.** `release-source.yml` attaches it (see the table above). Check
+  that it is on the release.
+- **Docs.** Copy the new section of `CHANGES` to `source/CHANGES.txt` of
+  `freeunitorg/docs` by hand; no workflow does it. See the section on that file below.
+- **Homebrew tap.** When the `unitctl/X.Y.Z` release exists, bump
+  `freeunitorg/homebrew-unit`; the steps are in `pkg/community/MACOS.md`, "Bump the
+  tap on a release".
 
 ## `docs/changes.xml` has TWO stanzas per release — finalise both
 
@@ -304,23 +308,19 @@ The 16 deleted lines included a CVE-2026-31431 seccomp mitigation note that exis
 code repo, so no comparison against `CHANGES` could have surfaced it. See the [verify
 skill](../../freeunit-verify/SKILL.md) for the general rule.
 
-## Never regenerate `CHANGES` wholesale — splice the one section
+## `CHANGES` is regenerated as a whole
 
-`make -C docs changes` renders the whole file: `changes.xslt:244` hardcodes "Unit" (every
-"Changes with FreeUnit" header would be rebranded and shortened by four columns) and
-`docs/changes.xml` carries only 14 of 1.36.0's 42 entries, so 28 entries would vanish — and a clean
-build plus green CI would not notice. Use `tools/changes-gen.py write X.Y.Z` (section-only,
-byte-for-byte `verify`) and guard with per-version bullet counts before/after:
+`make -C docs changes` renders the whole file, and CI compares it with the committed
+one. So a diff outside the section being cut means that somebody edited `CHANGES` by
+hand: move that text to `docs/changes.xml`. A guard is the bullet count per version,
+before and after:
 `awk '/^Changes with/{v=$4} /^    \*\)/{c[v]++} END{for(k in c) print k, c[k]}' CHANGES | sort -V`
 — only the section being cut may change.
+Without `xsltproc`, `tools/changes-gen.py write X.Y.Z` writes one section.
 `changes-gen.py` wraps with Python `textwrap`, not the XSLT; `verify` proves agreement only for
 text that already exists in both files. For NEW prose, cross-render the section through
 `docs/changes.xslt` (lxml `etree.XSLT`, params `format='generic'`, `pkgname='unit'`, DTD-validate)
-and diff the one section against the written `CHANGES` (normalise the "Changes with Unit" header
-the XSLT emits). A long token, a double space mid-sentence or an em-dash can wrap differently.
-Post-release cleanup owed: reconcile CHANGES ↔ changes.xml
-history both ways (CHANGES also lacks three entries the XML has: 1.35.5 chunk extensions, 1.35.5
-isolation mount comparator, 1.35.4 Docker images note).
+and diff the one section against the written `CHANGES`. A long token, a double space mid-sentence or an em-dash can wrap differently.
 
 ## Re-read "no changes" claims after every merge into the release branch
 

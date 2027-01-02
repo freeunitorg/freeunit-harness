@@ -22,9 +22,9 @@ cut (`542f28bd`..`dddafac4`), and the `1.34` LTS branch's 1.34.2 cut
 1. **Integration branch.** Work accumulates on a pre-release branch rather than
    landing directly on `master`, so the release content can be reviewed as a
    set. Dependency bumps target that branch too.
-2. **Version.** Bumped in the source (`version`, `CHANGES`,
-   `docs/changes.xml`, `docs/unit-openapi.yaml` — see point 5 for where the
-   tag actually lands).
+2. **Version.** Set with `tools/bump-version.sh X.Y.Z`, never by hand;
+   `.github/scripts/check-version.sh` names what is still missing (see point 5
+   for where the tag actually lands).
 3. **Changelog.** `CHANGES` gets an entry per user-visible change, categorized
    (security / feature / bugfix / change), generated from `docs/changes.xml`.
    `xsltproc` may not be on your box — `tools/changes-gen.py` is a validated
@@ -34,7 +34,9 @@ cut (`542f28bd`..`dddafac4`), and the `1.34` LTS branch's 1.34.2 cut
    with the last release and answers YES, NO or UNKNOWN. Right before the tag,
    `tools/release-bench.py --check <commit to tag>` must exit 0. See
    `docs/perf/release-bench.md` (from the repository root).
-5. **Merge and tag.** The integration branch merges to `master`. **The tag
+5. **Merge and tag.** The integration branch merges to `master`. A 1.37.x patch
+   release is cut and tagged on branch `1.37` instead, and `master` gets its
+   changelog afterwards. **The tag
    does not always point at that merge commit** — 1.36.0's tag landed one PR
    later, on a one-line contrib-checksum fix found while packaging. Check what
    the tag actually points at; see
@@ -86,10 +88,9 @@ checks that answer these questions properly are in
 because the workflows that matter did not trigger — path filters are per
 workflow, and several of Unit's are path-filtered.
 
-**`CHANGES` is not reliably a build of `docs/changes.xml` right now.** It has
-been hand-edited directly, bypassing the generator, at least twice (1.35.6 and
-1.36.0 cycles) — see the reference below before trusting either file, or
-before regenerating `CHANGES` and clobbering a hand-added bullet.
+**`CHANGES` is a build of `docs/changes.xml`.** Edit the XML and run
+`make -C docs changes`; CI fails when the two differ. A bullet added to `CHANGES`
+by hand is lost at the next run.
 
 **A PR body can carry its own hold on the cycle.** A PR can say, in its own
 body, "Do not merge before `<version>` is tagged" — nothing about the PR

@@ -39,9 +39,9 @@ A reviewer that did not work in this repository before reads the
 ## Checklist for every C change
 
 **Did you grep every caller of a signature you changed?** Including `src/test/`
-and `fuzzing/` — PR CI does not compile the fuzz harnesses, so a shared parser
-signature change can pass every check and still break the fuzz build
-([build skill](../freeunit-build/SKILL.md)).
+and `fuzzing/` — PR CI compiles the fuzz harnesses only when a path that
+`fuzzing.yml` lists changes, so another signature change can pass every check
+and still break the fuzz build ([build skill](../freeunit-build/SKILL.md)).
 
 **Is the log format string in Unit's dialect?** `nxt_sprintf` is not `printf`.
 The grammar is `%[0][width][u][x|X]<type>` — the hex `x`/`X` is a *modifier*

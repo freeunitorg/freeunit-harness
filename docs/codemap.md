@@ -2,7 +2,8 @@
 
 Where things live in `src/`, and how to find the file you actually want.
 
-Citations verified against `freeunitorg/freeunit` `master` at `c9a7f48d`.
+Citations verified against `freeunitorg/freeunit` `master` at `c9a7f48d`, the line
+counts at `57bb4c2` (2027-01-02).
 
 `architecture.md` explains the concepts and processes; this page is the file
 inventory. For a single request end to end, read `http-flow.md`.
@@ -11,7 +12,7 @@ inventory. For a single request end to end, read `http-flow.md`.
 
 Almost every file is `src/nxt_<subsystem>_<thing>.c`, and almost every symbol
 in it is `nxt_<subsystem>_<action>()`. That is more reliable than any directory
-structure here, because `src/` is nearly flat — ~200 `.c` files at the top
+structure here, because `src/` is nearly flat — ~130 `.c` files at the top
 level, with subdirectories only for language modules.
 
 So the fastest lookup is usually a symbol grep, not a directory walk:
@@ -37,28 +38,28 @@ git grep -ln 'nxt_router_' -- 'src/*.c'              # everything router-ish
 ## The large files, and what each one owns
 
 Size is a decent proxy for "where the complexity is". Line counts at
-`c9a7f48d`:
+`57bb4c2`:
 
 | File | Lines | Owns |
 |---|---|---|
-| `nxt_unit.c` | 7308 | **libunit — the app-side library**, not the server. See the trap below. |
-| `nxt_router.c` | 6069 | the router process: config application, listener and app lifecycle |
-| `nxt_conf_validation.c` | 4075 | the configuration schema — what the control API will accept |
-| `nxt_h1proto.c` | 3297 | HTTP/1 protocol: request/response framing, keep-alive, upgrades |
-| `nxt_controller.c` | 2801 | the control API process serving the REST config interface |
-| `nxt_conf.c` | 2717 | the config value model plus JSON parse and serialise |
-| `nxt_php_sapi.c` | 2679 | the PHP module's SAPI — see `php-lifecycle.md` |
-| `nxt_http_route.c` | 2264 | routing: match conditions and actions |
-| `nxt_runtime.c` | 1895 | runtime creation, inherited/systemd sockets, event engines |
-| `nxt_main_process.c` | 1887 | the main process: forking and supervising every child |
-| `nxt_openssl.c` | 1852 | TLS via OpenSSL |
-| `nxt_port_socket.c` | 1500 | port message send/receive, including fd passing |
-| `nxt_http_request.c` | 1371 | request lifecycle and state machine |
-| `nxt_isolation.c` | 1367 | namespaces, `pivot_root`, cgroups |
-| `nxt_http_static.c` | 1346 | the static file handler |
-| `nxt_application.c` | 1330 | module discovery and application process setup |
-| `nxt_http_parse.c` | 1281 | the HTTP parser |
-| `nxt_mp.c` | 1109 | memory pools — the allocator behind almost every struct |
+| `nxt_router.c` | 12769 | the router process: config application, listener and app lifecycle |
+| `nxt_unit.c` | 11046 | **libunit — the app-side library**, not the server. See the trap below. |
+| `nxt_conf_validation.c` | 5572 | the configuration schema — what the control API will accept |
+| `nxt_h1proto.c` | 4609 | HTTP/1 protocol: request/response framing, keep-alive, upgrades |
+| `nxt_port_socket.c` | 4091 | port message send/receive, including fd passing |
+| `nxt_controller.c` | 4077 | the control API process serving the REST config interface |
+| `nxt_main_process.c` | 4057 | the main process: forking and supervising every child |
+| `nxt_conf.c` | 2878 | the config value model plus JSON parse and serialise |
+| `nxt_application.c` | 2547 | module discovery and application process setup |
+| `nxt_php_sapi.c` | 2540 | the PHP module's SAPI — see `php-lifecycle.md` |
+| `nxt_http_route.c` | 2383 | routing: match conditions and actions |
+| `nxt_http_static.c` | 2366 | the static file handler |
+| `nxt_runtime.c` | 2212 | runtime creation, inherited/systemd sockets, event engines |
+| `nxt_openssl.c` | 2169 | TLS via OpenSSL |
+| `nxt_isolation.c` | 1999 | namespaces, `pivot_root`, cgroups |
+| `nxt_http_request.c` | 1768 | request lifecycle and state machine |
+| `nxt_mp.c` | 1546 | memory pools — the allocator behind almost every struct |
+| `nxt_http_parse.c` | 1290 | the HTTP parser |
 
 ## Start here for a given question
 
@@ -82,8 +83,8 @@ in `test/` at the repository root. Two different test suites, similar paths;
 
 ## Navigation traps
 
-**`src/nxt_unit.c` is not part of the server.** It is the largest file in the
-tree and it is libunit — the library linked *into application processes*. A
+**`src/nxt_unit.c` is not part of the server.** It is the second largest file
+in the tree and it is libunit — the library linked *into application processes*. A
 symbol grep lands there constantly. If you are debugging the router and you
 find yourself reading `nxt_unit_*`, you are on the app side of the port
 boundary.

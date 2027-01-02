@@ -61,10 +61,10 @@ git fetch origin <branch> && \
 
 Note the branch that no longer exists: a merged PR's head branch is often gone,
 and a later lease against it fails with `stale info`. That is not a race — there
-is nothing to force. Do not assume GitHub deleted it: `delete_branch_on_merge`
-is **false** on `freeunitorg/freeunit` (`gh api /repos/freeunitorg/freeunit -q
-.delete_branch_on_merge`), so the deletion was a person. Check, rather than
-teaching an agent a mechanism that is not running.
+is nothing to force. GitHub deletes it at the merge: `delete_branch_on_merge`
+is **true** on `freeunitorg/freeunit` (`gh api /repos/freeunitorg/freeunit -q
+.delete_branch_on_merge`, read on 2027-01-02). It was false before, so check the
+setting, rather than teaching an agent a mechanism that is not running.
 
 **It trusts a head SHA as a state.** Head SHAs and check counts survive a merge
 unchanged; three calls in one day reported an already-merged PR as open. Read

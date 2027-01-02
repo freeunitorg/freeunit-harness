@@ -83,7 +83,7 @@ is the opt-out, and `make doctor` warns when it is set.
 
 **The build must live inside the source tree.** `test/conftest.py` resolves the
 binary as `<source-root>/build/sbin/unitd` (`builddir = f'{option.current_dir}/build'`,
-~line 466) and there is no command-line override. An out-of-tree build simply
+~line 686) and there is no command-line override. An out-of-tree build simply
 cannot be tested.
 
 **`*:8080` is host-wide, and it is bound before your test is selected.**

@@ -25,9 +25,9 @@ iteration, so get it right the first time.
 ## The pytest teardown errors, and it is not your bug
 
 `conftest.py` classifies processes by the `unit: …` titles that
-`nxt_process_title()` installs (`src/nxt_process.c:647`), filtering with
+`nxt_process_title()` installs (`src/nxt_process.c:887`), filtering with
 `'unit: main' not in l` and asserting the remainder is 2
-(`test/conftest.py:760-763`). Under `qemu-user` the visible command line is the
+(`_check_processes()` in `test/conftest.py`). Under `qemu-user` the visible command line is the
 emulator's (`/usr/bin/qemu-arm .../unitd …`), so the title filter matches
 nothing and every test errors at teardown with `assert 3 == 2, 'one main'`.
 

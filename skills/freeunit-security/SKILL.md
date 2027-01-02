@@ -32,8 +32,8 @@ downstream packaging, neither of which is visible from the diff; the
 
 ## What matters
 
-**The fuzz harnesses in `fuzzing/` are not built by PR CI.** Build them
-explicitly whenever you touch parsing code — see the
+**PR CI builds the fuzz harnesses in `fuzzing/` only for the paths that
+`fuzzing.yml` lists**, with a 15-second run per target. Build them explicitly whenever you touch parsing code — see the
 [build skill](../freeunit-build/SKILL.md).
 
 **Run the ASan+UBSan gate** against any change to parsing, buffer handling or
