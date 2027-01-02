@@ -1,0 +1,33 @@
+# Defects that our own changes introduced. Checked and extended by tools/regressions.py.
+# guard: the check added so that the same kind of defect is caught next time; '-' = none yet.
+n	area	introduced	fixed_pr	shipped_since	test_in_intro	guard	summary
+7	mounts-rights	5f795d19f14e	1138	1.36.0	no	-	Refused control socket: the advice is to change rights, not --control-user
+15	process	895b86899239	1138	unreleased	yes	-	Extra SIGCHLD lines in the log during module discovery
+24	ports-shm	7db24aba1b55	1138	unreleased	no	-	Mark of a postponed message is lost, the order breaks
+46	other	b10a68b41c2f	1138	1.36.0	no	-	Ruby: a debug build crashes in a Ruby thread
+47	python	cfdb4287a3f6	1138	unreleased	yes	-	ASGI: only one of the waiting receive() calls wakes up
+53	mounts-rights	3389579341ef	1152	unreleased	yes	-	Mount of a language directory behind a link in the rootfs stays
+54	mounts-rights	3389579341ef	1152	unreleased	yes	-	tmpfs and procfs behind a link in the rootfs stay
+61	ports-shm	6c4bd867a17b	1136	unreleased	yes	-	A repeated send overwrites a field of the next one
+62	process	6c6d639c97ad	1137	1.37.1	yes	-	Postponed configuration starts with a freed task
+64	python	cfdb4287a3f6	1139	unreleased	yes	-	ASGI: receive() after the end gives a RuntimeError
+65	python	cfdb4287a3f6	1139	unreleased	yes	-	ASGI: cancelled receive() calls pile up in a list
+67	python	cfdb4287a3f6	1140	unreleased	yes	-	ASGI WebSocket: a second receive() closes the connection
+68	python	9a16e9b15ad9	1140	unreleased	yes	-	ASGI WebSocket: send() fails after the client left
+71	ports-shm	7db24aba1b55	1141	unreleased	no	-	Second socket message is lost, the mark is counted in the wrong place
+72	ports-shm	b9a6ea0cf907	1141	unreleased	no	-	Refused wake-up signal is counted as a message
+73	ports-shm	ce7fb55472af	1142	unreleased	no	-	Failed segment takes a part of the shm limit
+74	ports-shm	58d4a08f9fbb	1142	1.36.1	no	-	libunit gives segment numbers over the limit of the router
+75	process	6c4bd867a17b	1143	unreleased	yes	-	Stopped process keeps its slot, requests wait (regression of PR 1111)
+82	process	895b86899239	1146	unreleased	yes	-	Parent ignores SIGCHLD: no module is found
+98	process	ecf4c4cda75e	1150	1.37.1	yes	-	Failed fork() during a save: all later PUT requests wait
+114	other	d7b8e4928910	1151	1.37.2	yes	-	Router uses a request after it was freed on a requeue (from PR 895)
+138	process	f491e004c624	1187	1.37.0	yes	-	With "start_timeout", a silent process was still counted after its prototype ended
+139	other	40aab57e21a6	1187	1.37.1	yes	-	Not all access logs in use were reopened
+160	other	7afa0fbedbec	1207	unreleased	yes	-	The router did not load libgcc_s before a thread exit needed it
+164	config	432eff477805	1180	unreleased	yes	-	A short IPv4 address with the prefix 0 was refused
+165	config	432eff477805	1180	unreleased	yes	-	The control API refused a malformed IPv4 address with a prefix that 1.37.3 accepts
+166	process	6c4bd867a17b	1186	unreleased	yes	-	A request waited for an idle process that exits
+175	python	449e6d4f5d54	1198	1.35.2	no	-	Python: the wait for daemon threads stopped at a dummy thread
+185	ports-shm	420f4b2d8e32	1229	1.37.0	yes	-	Port: the RPC of a message with truncated control data was not ended
+206	process	c051f12d01bf	1305	1.37.1	yes	-	Main: a late report of an exited prototype raised a false alert
