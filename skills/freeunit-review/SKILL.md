@@ -31,7 +31,8 @@ diff touches its paths, so that a small review stays small.
 | a second review round, a rebase, a stacked branch | [`rounds-and-stacks.md`](references/rounds-and-stacks.md) |
 | a bot or another model reviewed, or you call `gh` | [`bots-and-gh.md`](references/bots-and-gh.md) |
 | a claim about speed | [benchmark skill](../freeunit-benchmark/SKILL.md) |
-| you start the DeepSeek reviewer (`dsh`) | [`deepseek-review-prompt.md`](references/deepseek-review-prompt.md) verbatim, then [`freeunit-review-primer.md`](references/freeunit-review-primer.md) |
+| you start the DeepSeek reviewer (`dsh`) with the right to build and to post | [`deepseek-review-prompt.md`](references/deepseek-review-prompt.md) verbatim, then [`freeunit-review-primer.md`](references/freeunit-review-primer.md) |
+| you want a cheap read-only DeepSeek review of one change | `tools/dsh-review <head>`: a packed context, stopped at an estimated price; `--full` for a large or risky change. Its header has the options and what was measured. A paid run |
 
 A reviewer that did not work in this repository before reads the
 [primer](references/freeunit-review-primer.md) first.
