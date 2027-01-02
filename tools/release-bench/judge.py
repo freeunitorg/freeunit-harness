@@ -144,3 +144,71 @@ def verdict(hosts, cases):
     if no:
         return "no", no + unknown, notes
     return ("unknown" if unknown else "yes"), unknown, notes
+
+
+# ---- the soak -------------------------------------------------------------
+# First guesses, not calibrated by runs of two equal builds yet.
+
+SOAK_MIN_SECONDS = 600
+SOAK_BAD_PERCENT = 0.1   # more requests lost than the base, in percent of all
+SOAK_BAD_COUNT = 10      # and at least this many more
+SOAK_GROWTH = {"rss_kb": (0.2, 8192), "shm_kb": (0.2, 8192), "fds": (0.0, 10)}
+
+
+def level(samples, key):
+    """The median of the last fifth of a run: where the value ended up."""
+    tail = [s[key] for s in samples[-max(3, len(samples) // 5):] if key in s]
+    return st.median(tail) if tail else None
+
+
+def soak_host(r):
+    """(answer, reasons, notes) for the soak of one host."""
+    no, unknown, notes = [], [], []
+    a, b = r["sides"].get("a1"), r["sides"].get("b1")
+    if not a or not b:
+        return "unknown", ["a side did not run"], notes
+    crashed = [c for c in r["crashes"] if c["v"] == "b1"]
+    if crashed:
+        no.append("the candidate crashed: " + crashed[0]["line"][:160])
+    if len(r["crashes"]) > len(crashed):
+        notes.append("the base crashed %d times" % (len(r["crashes"]) - len(crashed)))
+    if r["seconds"] < SOAK_MIN_SECONDS:
+        unknown.append("shorter than %d minutes" % (SOAK_MIN_SECONDS // 60))
+    share, lost = {}, {}
+    for name, side in (("a1", a), ("b1", b)):
+        lost[name] = sum(side["bad"].values())
+        total = side["ok"] + lost[name]
+        if not side["ok"]:
+            unknown.append(name + " answered nothing")
+        share[name] = 100 * lost[name] / total if total else 0
+    if (share["b1"] - share["a1"] > SOAK_BAD_PERCENT
+            and lost["b1"] - lost["a1"] >= SOAK_BAD_COUNT):
+        no.append("the candidate lost %d requests (%.3f%%), the base %d (%.3f%%)" % (
+            lost["b1"], share["b1"], lost["a1"], share["a1"]))
+    if b["control"].get("errors", 0) > a["control"].get("errors", 0):
+        no.append("the control API of the candidate failed %d times more often" % (
+            b["control"]["errors"] - a["control"].get("errors", 0)))
+    for key, (part, floor) in SOAK_GROWTH.items():
+        base, new = level(a["samples"], key), level(b["samples"], key)
+        if base is None or new is None:
+            unknown.append("no sample of " + key)
+        elif new - base > max(base * part, floor):
+            no.append("the router of the candidate ends with %s %d, the base with %d" % (
+                key, new, base))
+    if r["left"]:
+        notes.append("%d processes outlived their server" % len(r["left"]))
+    if no:
+        return "no", no + unknown, notes
+    return ("unknown" if unknown else "yes"), unknown, notes
+
+
+def soak_verdict(hosts):
+    """One NO is a NO; a YES needs a YES of every host."""
+    answers, reasons, notes = [], [], []
+    for role, r in hosts.items():
+        answer, why, more = soak_host(r)
+        answers.append(answer)
+        reasons += [f"{role}: {x}" for x in why]
+        notes += [f"{role}: {x}" for x in more]
+    answer = "no" if "no" in answers else "unknown" if "unknown" in answers or not answers else "yes"
+    return answer, reasons, notes
